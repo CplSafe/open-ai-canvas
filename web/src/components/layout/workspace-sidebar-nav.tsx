@@ -14,6 +14,7 @@ import { Kbd } from "@/components/ui/base/kbd";
 import { navigationTools, type NavigationToolSlug } from "@/constant/navigation-tools";
 import { useWorkspaceLogout } from "@/hooks/use-workspace-logout";
 import { aceternityMotion } from "@/lib/aceternity-motion";
+import { creationToolEntries, parseCreationTool } from "@/lib/creation-tools";
 import { cn } from "@/lib/utils";
 import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
 import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
@@ -77,6 +78,7 @@ function buildNav(features: FeatureAvailability, t: TFunction, canUseSkills: boo
         {
             heading: t("nav.sidebar.headingTools"),
             items: [
+                ...creationToolEntries(t),
                 ...(features.imageWorkbenchEnabled ? [{ id: "toolbox-image", title: t("nav.sidebar.toolboxImage"), icon: ImagePlay, to: "/toolbox/image" }] : []),
                 ...(features.videoWorkbenchEnabled ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
                 ...(canUseSkills ? [{ ...toolItem("skills", "/skills", t), title: t("nav.sidebar.skills") }] : []),
@@ -349,11 +351,15 @@ function NavGroup({ group, activeId, onNavigate, onOpenSearch, onLogout, collaps
 
 // 菜单项 id 与实际路由不一定同名：/toolbox/image 和 /toolbox/video 共用 toolbox 前缀，
 // 只取首段会让两者都匹配不到任何菜单项，侧栏因此没有高亮。
-export function workspaceNavActiveId(pathname: string, section?: string | null) {
+export function workspaceNavActiveId(pathname: string, section?: string | null, tool?: string | null) {
     const segments = pathname.split("/").filter(Boolean);
     if (segments[0] === "toolbox" && segments[1]) return `toolbox-${segments[1]}`;
     const slug = segments[0] || "home";
-    if (slug === "create") return "home";
+    if (slug === "canvas" && segments[1] && tool === "audio") return "create-audio";
+    if (slug === "create") {
+        const selected = segments[1] === "audio" ? "audio" : parseCreationTool(tool ?? null);
+        return selected ? `create-${selected}` : "home";
+    }
     return slug === "settings" && section ? `settings:${section}` : slug;
 }
 
@@ -385,7 +391,12 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
           }
         : personalNav;
     const section = pathname.slice(base.length).split("/")[1];
-    const activeId = teamId && (section === "members" || section === "wallet") ? `team-${section}` : pathname === "/teams" ? "teams" : workspaceNavActiveId(pathname.slice(base.length) || "/canvas", searchParams.get("section"));
+    const activeId =
+        teamId && (section === "members" || section === "wallet")
+            ? `team-${section}`
+            : pathname === "/teams"
+              ? "teams"
+              : workspaceNavActiveId(pathname.slice(base.length) || "/canvas", searchParams.get("section"), teamId ? null : searchParams.get("tool"));
 
     const scrollRef = useRef<HTMLDivElement>(null);
     const sectionsRef = useRef<HTMLDivElement>(null);

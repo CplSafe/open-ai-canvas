@@ -5,7 +5,10 @@ import { App, Button, Spin } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { History, Maximize2, PenLine } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { parseCreationTool } from "@/lib/creation-tools";
+import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
+import { remakeInputError, remakePrompt } from "./creation-remake";
 import { useTranslation } from "react-i18next";
 
 import type { AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
@@ -149,7 +152,11 @@ function writeComposerPref(key: string, value: boolean) {
 
 export default function CreatePage() {
     const { t } = useTranslation();
-    const [agentMode, setAgentMode] = useState(false);
+    const location = useLocation();
+    const [params, setParams] = useSearchParams();
+    const tool = !workspaceTeamId && location.pathname === "/create" ? parseCreationTool(params.get("tool")) : null;
+    const toolMode = tool === "remake" ? "video" : tool === "agent" || tool === "audio" ? null : tool;
+    const [agentMode, setAgentMode] = useState(tool === "agent");
     const { message: toast, modal } = App.useApp();
     const navigate = useNavigate();
     const [openingCanvas, setOpeningCanvas] = useState(false);
@@ -215,12 +222,15 @@ export default function CreatePage() {
     const effectiveHomeHallMode: HomeHallMode = userId ? storeHomeHallMode : publicHomeHall?.homeHallMode || storeHomeHallMode;
     const inspirationSourcesVisible = userId ? storeInspirationSourcesVisible : (publicHomeHall?.inspirationSourcesVisible ?? storeInspirationSourcesVisible);
     const [conversationScope, setConversationScope] = useState<string | null>(() => (initialConversationSnapshot ? activeConversationScope : null));
-    const [mode, setMode] = useState<CreationMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
+    const [mode, setMode] = useState<CreationMode>(() => (workspaceTeamId ? "text" : toolMode || initialComposerPreferences.mode || defaultCreationMode));
+    const remake = tool === "remake" && mode === "video";
     const [prompt, setPrompt] = useState("");
     const [attachments, setAttachments] = useState<CreationAttachment[]>([]);
     const promptRef = useRef(prompt);
     const attachmentsRef = useRef(attachments);
     const [draftReferences, setDraftReferences] = useState<CreationReference[]>([]);
+    const toolDrafts = useRef(new Map<string, { prompt: string; attachments: CreationAttachment[]; references: CreationReference[] }>());
+    const previousTool = useRef(tool);
     const canUseSkills = useSkillLibraryAccess();
     const [addedSkills, setAddedSkills] = useState<Skill[]>([]);
     const addedSkillsRequestedRef = useRef(false);
@@ -380,7 +390,7 @@ export default function CreatePage() {
     useEffect(() => {
         if (!composerPreferencesHydrated || composerPreferencesInitialized) return;
         const saved = useCreationPreferencesStore.getState().preferences;
-        const nextMode = workspaceTeamId ? "text" : saved.mode || defaultCreationMode;
+        const nextMode = workspaceTeamId ? "text" : toolMode || saved.mode || defaultCreationMode;
         setMode(nextMode);
         if (nextMode === "image" && saved.image) {
             if (saved.image.ratio) setRatio(saved.image.ratio);
@@ -393,7 +403,7 @@ export default function CreatePage() {
             if (saved.video.videoQuality) setVideoQuality(saved.video.videoQuality);
         }
         setComposerPreferencesInitialized(true);
-    }, [composerPreferencesHydrated, composerPreferencesInitialized]);
+    }, [composerPreferencesHydrated, composerPreferencesInitialized, toolMode]);
 
     useEffect(() => {
         if (!composerPreferencesHydrated || !composerPreferencesInitialized || mode !== "image") return;
@@ -789,6 +799,65 @@ export default function CreatePage() {
         }
     };
 
+    // Keep the native composer tabs and sidebar on the same route. Internal
+    // selections (including history restore) retain the current draft.
+    const chooseTool = (next: CreationMode | "agent" | "remake") => {
+        setAgentMode(next === "agent");
+        if (next !== "agent") selectMode(next === "remake" ? "video" : next);
+        if (!tool || next === tool) return;
+        previousTool.current = next;
+        const query = new URLSearchParams(params);
+        query.set("tool", next);
+        if (!isEmpty && next !== "agent") query.set("conversation", activeId);
+        setParams(query, { replace: true });
+    };
+    useLayoutEffect(() => {
+        toolDrafts.current.clear();
+    }, [activeConversationScope]);
+    useLayoutEffect(() => {
+        if (tool === "audio") {
+            navigate("/create/audio", { replace: true });
+            return;
+        }
+        if (previousTool.current !== tool) {
+            const old = previousTool.current;
+            previousTool.current = tool;
+            if (!params.has("conversation")) {
+                toolDrafts.current.set(old || "home", { prompt, attachments, references: draftReferences });
+                const draft = toolDrafts.current.get(tool || "home");
+                setPrompt(draft?.prompt ?? "");
+                setAttachments(draft?.attachments ?? []);
+                setDraftReferences(draft?.references ?? []);
+            }
+            setAgentMode(tool === "agent");
+            if (toolMode) selectMode(toolMode);
+        }
+    }, [tool]);
+    useEffect(() => {
+        if (tool !== "agent" || !userId) return;
+        const { open, openAgent, closeAgent } = useGlobalAgentStore.getState();
+        openAgent();
+        return () => {
+            if (!open) closeAgent();
+        };
+    }, [tool, userId, location.key]);
+
+    // A tool link starts a fresh composition even when history restored a thread.
+    const handledToolLink = useRef("");
+    useLayoutEffect(() => {
+        if (!tool || params.has("conversation") || !conversationStorageReady || !hydrated || conversationScope !== activeConversationScope) return;
+        if (handledToolLink.current === location.key) return;
+        handledToolLink.current = location.key;
+        if (!isEmpty && !busy && !openingCanvas) {
+            const blank = conversations.find((item) => !item.messages.length);
+            const next = blank ?? newConversation();
+            if (!blank) setConversations((current) => [next, ...current]);
+            setActiveId(next.id);
+        }
+        setLaunchpadCondensed(false);
+        threadScrollRef.current?.scrollTo({ top: 0 });
+    }, [location.key, tool, conversationStorageReady, hydrated, conversationScope, activeConversationScope]);
+
     const setComposerRatio = (value: string) => {
         setRatio(value);
         if (mode === "image") rememberImageSettings({ ratio: value });
@@ -1047,6 +1116,7 @@ export default function CreatePage() {
         [addAsset, busy, referenceReplacementBusy, replaceAttachmentReference, requireCreationLogin, toast],
     );
 
+    const inputIssue = remake ? remakeInputError(attachments) : "";
     const submit = async (retryContext?: CreationRetryContext, retryLockKey?: string) => {
         const releaseRetryLock = () => {
             if (retryLockKey) retryPreparingRef.current.delete(retryLockKey);
@@ -1060,6 +1130,12 @@ export default function CreatePage() {
         }
         const releaseSubmitGate = () => submitGateRef.current.release(submitToken);
         const text = prompt.trim();
+        if (inputIssue) {
+            toast.warning(inputIssue);
+            releaseRetryLock();
+            releaseSubmitGate();
+            return;
+        }
         if (!text || busy || referenceReplacementBusy || referenceDropLock.current || !activeConversation) {
             releaseRetryLock();
             releaseSubmitGate();
@@ -1100,7 +1176,7 @@ export default function CreatePage() {
             releaseSubmitGate();
             return;
         }
-        const settings = { ratio, seconds, quality, videoQuality, count };
+        const settings = { ratio, seconds, quality, videoQuality, count, ...(remake && { remake: true }) };
         const references = selectedCreationReferences(text, mentionReferences);
         // 后端对图片和视频使用不同的参考字段；这里先拆分，避免媒体类型在写入任务时被误判。
         const { referenceImages, referenceVideos, referenceAudios } = splitCreationAttachments(attachments);
@@ -1135,7 +1211,7 @@ export default function CreatePage() {
             releaseSubmitGate();
             return;
         }
-        const expandedPrompt = skillExecution.prompt;
+        const expandedPrompt = remake ? remakePrompt(skillExecution.prompt, attachments) : skillExecution.prompt;
         const referenceMetadata = skillExecution.metadata;
         followLatestMessageRef.current = true;
         const userMessage = newMessage("user", text, { mode, model: selectedModel, attachments, references, settings });
@@ -1537,7 +1613,7 @@ export default function CreatePage() {
     const restoreMessageDraft = (item: CreationMessage) => {
         const nextMode = item.mode || "text";
         const nextSettings = item.settings;
-        selectMode(nextMode);
+        chooseTool(nextSettings?.remake ? "remake" : nextMode);
         setPrompt(item.content);
         setAttachments(item.attachments ? [...item.attachments] : []);
         setDraftReferences(item.references ? [...item.references] : []);
@@ -1662,8 +1738,7 @@ export default function CreatePage() {
         !attachments.some((attachment) => creationAttachmentKind(attachment) === "image") &&
         activeConversation.messages.some((message) => message.mode === "image" && message.status === "done" && (message.resultStorageKeys?.length || message.resultUrls?.length));
     const startPrompt = (nextMode: CreationMode, nextPrompt: string) => {
-        setAgentMode(false);
-        selectMode(nextMode);
+        chooseTool(nextMode);
         setPrompt(nextPrompt);
         threadScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
         window.requestAnimationFrame(() => composerFocusRef.current?.focus({ preventScroll: true }));
@@ -1671,6 +1746,8 @@ export default function CreatePage() {
 
     const composerProps = {
         mode,
+        inputIssue,
+        placeholderOverride: remake ? "描述要替换的主体、场景或风格，例如将原片中的包换成参考图里的手袋" : undefined,
         prompt,
         setPrompt,
         busy,
@@ -1689,7 +1766,7 @@ export default function CreatePage() {
         onReplaceAttachment: replaceReferenceFromTrack,
         onReplaceReferenceFiles: replaceReferenceFromFiles,
         onOpenLibrary: openReferenceLibrary,
-        onModeChange: selectMode,
+        onModeChange: chooseTool,
         model: selectedModel,
         modelRequirements,
         imageProfile,
@@ -1799,21 +1876,12 @@ export default function CreatePage() {
                             <section ref={launchpadRef} className="creation-launchpad" aria-label={t("create.page.launchpadLabel")}>
                                 <header className="creation-start-heading">
                                     <div>
-                                        <h1>{themeHomeHeading || t("create.page.heading", { brand: brandName })}</h1>
-                                        <p>{t("create.page.subheading")}</p>
+                                        <h1>{tool ? t(`nav.creationTools.${tool}`) : themeHomeHeading || t("create.page.heading", { brand: brandName })}</h1>
+                                        <p>{remake ? "添加一段有权使用的视频和主体参考图，沿用原片的运镜、动作与剪辑节奏。" : t("create.page.subheading")}</p>
                                     </div>
                                 </header>
                                 <div className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
-                                    <CreationModeCard
-                                        mode={mode}
-                                        agentActive={agentMode}
-                                        headerAction={historyTrigger}
-                                        onAgentSelect={() => setAgentMode(true)}
-                                        onModeChange={(next) => {
-                                            setAgentMode(false);
-                                            selectMode(next);
-                                        }}
-                                    >
+                                    <CreationModeCard mode={mode} agentActive={agentMode} headerAction={historyTrigger} onAgentSelect={() => chooseTool("agent")} onModeChange={chooseTool}>
                                         {agentMode ? (
                                             <CreationAgentEntry />
                                         ) : (
@@ -1830,8 +1898,7 @@ export default function CreatePage() {
                                     onRequireLogin={() => openAuth()}
                                     onOpenLibrary={() => {
                                         if (!requireCreationLogin()) return;
-                                        setAgentMode(false);
-                                        selectMode("image");
+                                        chooseTool("image");
                                         setLibraryOpen(true);
                                     }}
                                 />
@@ -1923,7 +1990,7 @@ export default function CreatePage() {
                             </section>
                         </main>
                         <section className="creation-thread-composer">
-                            <CreationComposer {...composerProps} variant="thread" placeholderOverride={canReferencePreviousImage ? "描述新画面，修改之前的图请先点「用作参考图」" : undefined} />
+                            <CreationComposer {...composerProps} variant="thread" placeholderOverride={canReferencePreviousImage ? "描述新画面，修改之前的图请先点「用作参考图」" : composerProps.placeholderOverride} />
                         </section>
                     </div>
                 )}

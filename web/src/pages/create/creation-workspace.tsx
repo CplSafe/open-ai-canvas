@@ -205,6 +205,7 @@ type ComposerProps = {
     composerFocusRef: RefObject<HTMLTextAreaElement | null>;
     onPromptFocus: () => void;
     placeholderOverride?: string;
+    inputIssue?: string;
     onSubmit: () => void;
 };
 
@@ -239,7 +240,7 @@ export function CreationComposer(props: ComposerProps) {
     const settingsError = mediaSettingIssues(props.config, props.mode, props.model)
         .map((item) => item.message)
         .join("；");
-    const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError;
+    const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError && !props.inputIssue;
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const userId = useUserStore((state) => state.user?.id);
     const priceChannel = resolveModelChannel(props.config, props.model);
@@ -651,7 +652,7 @@ export function CreationComposer(props: ComposerProps) {
                     }
                     onClick={interactionBusy ? undefined : props.onSubmit}
                     aria-label={actionLabel}
-                    title={!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel}
+                    title={props.inputIssue || (!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel)}
                 >
                     {showWorkingGlow ? <WorkingGlow active color="var(--creation-text)" radius="var(--button-radius)" /> : null}
                     {showCost ? (
@@ -666,6 +667,11 @@ export function CreationComposer(props: ComposerProps) {
                     </span>
                 </Button>
             </footer>
+            {props.inputIssue && (
+                <p role="status" className="px-4 pb-2 text-xs text-foreground/60">
+                    {props.inputIssue}
+                </p>
+            )}
             {props.mode === "image" || props.mode === "video" ? (
                 <MediaSettingsNotice
                     config={{ ...props.config, model: props.model }}

@@ -1,7 +1,8 @@
 import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { migrateCanvasNodeModel } from "@/lib/canvas/migrate-canvas-node-model";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useMatch, useNavigate, useSearchParams } from "react-router";
+import { audioWorkspaceId, audioWorkspaceTitle, isAudioWorkspace } from "./audio-workspace";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { App, Button, Dropdown, Modal } from "antd";
 import { Select } from "@/components/ui/base/select";
@@ -45,6 +46,7 @@ export default function CanvasPage() {
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
+    const audioEntry = Boolean(useMatch("/create/audio"));
     const inputRef = useRef<HTMLInputElement>(null);
     const autoOpenRef = useRef(false);
     const [keyword, setKeyword] = useState("");
@@ -64,12 +66,12 @@ export default function CanvasPage() {
         return () => window.clearTimeout(timer);
     }, [keyword]);
     const libraryQuery = useInfiniteQuery({
-        queryKey: ["canvas-library", userId, projectFilter, sort, debouncedKeyword],
-        queryFn: ({ pageParam, signal }) => listRemoteCanvasProjectsPage({ page: pageParam, pageSize: 40, projectId: projectFilter, sort, query: debouncedKeyword, signal }),
+        queryKey: ["canvas-library", userId, projectFilter, sort, audioEntry ? audioWorkspaceTitle : debouncedKeyword],
+        queryFn: ({ pageParam, signal }) => listRemoteCanvasProjectsPage({ page: pageParam, pageSize: 40, projectId: projectFilter, sort, query: audioEntry ? audioWorkspaceTitle : debouncedKeyword, signal }),
         initialPageParam: 1,
         getNextPageParam: (last) => (last.hasMore ? last.page + 1 : undefined),
         placeholderData: (previousData, previousQuery) => (sessionHydrated && previousQuery?.queryKey[1] === userId ? keepPreviousData(previousData) : undefined),
-        staleTime: 60_000,
+        staleTime: audioEntry ? 0 : 60_000,
         gcTime: 10 * 60 * 1000,
         refetchOnWindowFocus: false,
         enabled: Boolean(userId) && sessionHydrated,
@@ -99,7 +101,7 @@ export default function CanvasPage() {
     const [associationProjectId, setAssociationProjectId] = useState("");
     const projectQuery = useQuery({ queryKey: ["projects"], queryFn: () => listProjects(), enabled: !workspaceTeamId });
 
-    const mode = searchParams.get("mode");
+    const mode = audioEntry ? "audio" : searchParams.get("mode");
     const agentMode = mode === "new" || mode === "recent" || mode === "choose";
     const handoffMode = mode === "handoff";
     const forwardedQuery = agentMode || handoffMode || searchParams.get("agent") === "1" ? `?${searchParams.toString()}` : "";
@@ -189,6 +191,15 @@ export default function CanvasPage() {
     };
 
     useEffect(() => {
+        if (audioEntry) {
+            if (!hydrated || !sessionHydrated || !userId || autoOpenRef.current || !libraryQuery.isSuccess || libraryQuery.isFetching || libraryQuery.isPlaceholderData) return;
+            autoOpenRef.current = true;
+            const existing = projects.find(isAudioWorkspace) ?? localProjects.find((project) => project.revision === 0 && isAudioWorkspace(project));
+            const id = existing?.id ?? useCanvasStore.getState().createDraftProject(audioWorkspaceTitle, audioWorkspaceId());
+            preloadProject();
+            navigate(`/canvas/${encodeURIComponent(id)}?tool=audio`, { replace: true, state: canvasDraftNavigationState(id) });
+            return;
+        }
         if (!hydrated || !sessionHydrated || (userId && !libraryQuery.isSuccess) || autoOpenRef.current || (mode !== "new" && mode !== "recent" && mode !== "handoff")) return;
         autoOpenRef.current = true;
         if (mode === "recent" && projects[0]?.id) {
@@ -197,8 +208,12 @@ export default function CanvasPage() {
         }
         const id = useCanvasStore.getState().createDraftProject(`自由画布 ${projects.length + 1}`);
         enterProject(id);
-    }, [hydrated, message, mode, projects, sessionHydrated, userId, libraryQuery.isSuccess]);
+    }, [audioEntry, hydrated, message, mode, projects, sessionHydrated, userId, libraryQuery.isSuccess, libraryQuery.isFetching, libraryQuery.isPlaceholderData, localProjects, navigate, preloadProject]);
 
+    if (audioEntry) {
+        if (libraryQuery.isError) return <WorkspaceErrorState compact title="音频画布读取失败" description={libraryQuery.error.message} actionLabel="重试" onRetry={() => void libraryQuery.refetch()} />;
+        return <WorkspaceLoadingState label="正在打开音频画布" />;
+    }
     if (hydrated && !libraryQuery.isError && (mode === "new" || mode === "recent" || mode === "handoff")) return <main className="flex h-full items-center justify-center bg-background text-sm text-stone-500">正在打开画布...</main>;
 
     return (

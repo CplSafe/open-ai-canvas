@@ -1,10 +1,12 @@
 import { Bot, Command, Home, Search, X } from "lucide-react";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import { navigationTools } from "@/constant/navigation-tools";
 import { Kbd } from "@/components/ui/base/kbd";
+import { creationToolEntries } from "@/lib/creation-tools";
+import { teamIdFromPath } from "@/lib/team-query-keys";
 import { cn } from "@/lib/utils";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { useUserStore } from "@/stores/use-user-store";
@@ -22,11 +24,13 @@ type PaletteEntry = {
 /** 顶栏搜索 / ⌘K 命令面板：按功能开关过滤当前可用页面入口。 */
 export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
     const navigate = useNavigate();
+    const teamId = teamIdFromPath(useLocation().pathname);
     const features = useUserStore((state) => state.features);
     const canUseSkills = useSkillLibraryAccess();
     const [query, setQuery] = useState("");
     const [highlight, setHighlight] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
+    const listRef = useRef<HTMLUListElement>(null);
     const { t, i18n } = useTranslation();
     const entries = useMemo<PaletteEntry[]>(() => {
         const toolEntry = (slug: string, to?: string): PaletteEntry => {
@@ -39,13 +43,14 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
             toolEntry("canvas", "/canvas"),
             ...(features.taskCenterEnabled ? [toolEntry("tasks", "/tasks")] : []),
             toolEntry("assets", "/assets"),
+            ...(!teamId ? creationToolEntries(t) : []),
             ...(canUseSkills ? [toolEntry("skills", "/skills")] : []),
             ...(features.creditsEnabled ? [{ ...toolEntry("wallet"), run: () => openWorkspaceWallet() }] : []),
             toolEntry("settings", "/settings"),
             // 与 ⌘/Ctrl+J 相同：打开平台 Agent 面板。
             { id: "agent", title: t("shell.palette.agent"), icon: Bot, run: () => useGlobalAgentStore.getState().openAgent() },
         ];
-    }, [features, t, i18n.language, canUseSkills]);
+    }, [features, t, i18n.language, canUseSkills, teamId]);
 
     const filtered = useMemo(() => {
         const keyword = query.trim().toLowerCase();
@@ -71,7 +76,8 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
 
     useEffect(() => {
         setHighlight(0);
-    }, [filtered.length, open]);
+        listRef.current?.parentElement?.scrollTo(0, 0);
+    }, [query, open]);
 
     useEffect(() => {
         if (!open) return;
@@ -81,14 +87,11 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
                 onClose();
                 return;
             }
-            if (event.key === "ArrowDown") {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
-                setHighlight((index) => Math.min(index + 1, Math.max(filtered.length - 1, 0)));
-                return;
-            }
-            if (event.key === "ArrowUp") {
-                event.preventDefault();
-                setHighlight((index) => Math.max(index - 1, 0));
+                const next = Math.max(0, Math.min(filtered.length - 1, highlight + (event.key === "ArrowDown" ? 1 : -1)));
+                setHighlight(next);
+                listRef.current?.children.item(next)?.scrollIntoView({ block: "nearest" });
                 return;
             }
             if (event.key === "Enter" && filtered[highlight]) {
@@ -127,7 +130,7 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
 
                 <div className="max-h-80 overflow-y-auto p-2">
                     {filtered.length ? (
-                        <ul className="flex flex-col gap-0.5">
+                        <ul ref={listRef} className="flex flex-col gap-0.5">
                             {filtered.map((entry, index) => {
                                 const Icon = entry.icon;
                                 return (

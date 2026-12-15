@@ -17,7 +17,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { canvasAssetHandoffIds } from "@/lib/canvas/canvas-asset-handoff";
-import { useEffectiveConfig } from "@/stores/use-config-store";
+import { selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
 import { createCanvasGenerationLiveProjectAdapter, registerCanvasGenerationLiveProject } from "@/services/canvas-generation-consumer";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { getResource, getResourceAccess, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, syncResourceToArkPrivateAsset } from "@/services/api/resources";
@@ -185,6 +185,7 @@ import { useCanvasKeyboard } from "./use-canvas-keyboard";
 import { useCanvasMediaTools } from "./use-canvas-media-tools";
 import { useCanvasNodeEditor } from "./use-canvas-node-editor";
 import { useCanvasNodeOperations } from "./use-canvas-node-operations";
+import { isAudioWorkspace } from "./audio-workspace";
 import { useCanvasProjectLifecycle } from "./use-canvas-project-lifecycle";
 import { applyCanvasImport } from "./canvas-import-save";
 import { waitForCanvasSync } from "@/lib/canvas/sync-recovery";
@@ -1115,6 +1116,22 @@ function CanvasViewportPage() {
         setDialogNodeId,
         onNodesDeleted: handleNodesDeleted,
     });
+
+    const audioEntryHandled = useRef(false);
+    useEffect(() => {
+        if (audioEntryHandled.current || !projectLoaded || !currentProject || workspaceTeamId || searchParams.get("tool") !== "audio" || !isAudioWorkspace(currentProject)) return;
+        const frame = requestAnimationFrame(() => {
+            audioEntryHandled.current = true;
+            let node = nodesRef.current.find((item) => item.type === CanvasNodeType.Audio && !item.metadata?.locked);
+            if (!node) {
+                createNode(CanvasNodeType.Audio);
+                node = nodesRef.current.at(-1);
+            }
+            if (node?.type === CanvasNodeType.Audio) focusCanvasNode(node.id);
+            if (!selectableModelsByCapability(effectiveConfig, "audio").length) message.info("暂无可用的音频模型，可先编辑文稿，开通模型后再生成。");
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [projectLoaded, currentProject, searchParams, createNode, focusCanvasNode, effectiveConfig, message]);
 
     const handleReplaceNodeReference = useCallback(
         (targetNodeId: string, oldReference: { id: string; nodeId?: string; label?: string; title?: string }, sourceNodeId: string) => {

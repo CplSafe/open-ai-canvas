@@ -811,12 +811,15 @@ export default function CreatePage() {
     const chooseTool = (next: CreationMode | "agent" | "remake") => {
         setAgentMode(next === "agent");
         if (next !== "agent") selectMode(next === "remake" ? "video" : next);
-        if (!tool || next === tool) return;
+        // A remake restored from the home history needs the remake validation
+        // and prompt builder even if the original URL had no tool selected.
+        if (workspaceTeamId || next === tool || (!tool && next !== "remake")) return;
         previousTool.current = next;
         const query = new URLSearchParams(params);
         query.set("tool", next);
         if (!isEmpty && next !== "agent") query.set("conversation", activeId);
-        setParams(query, { replace: true });
+        if (location.pathname === "/") navigate({ pathname: "/create", search: query.toString() }, { replace: true });
+        else setParams(query, { replace: true });
     };
     useLayoutEffect(() => {
         toolDrafts.current.clear();

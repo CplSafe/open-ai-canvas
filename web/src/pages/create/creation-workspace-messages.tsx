@@ -23,11 +23,14 @@ import { type CreationAttachment, creationAttachmentKind, creationMediaAspectRat
 import { getResourceAccess, resolveResourceAccessURL, resolveResourceUrl, resourceIdFromStorageKey } from "@/services/api/resources";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { Tooltip } from "@/components/ui/base/tooltip";
-import { useAssetStore, type Asset, type ImageAsset, type VideoAsset } from "@/stores/use-asset-store";
-import { creationResultAssetIds, creationResultStorageKeys } from "@/lib/canvas/canvas-asset-handoff";
+import { useAssetStore, type Asset, type AudioAsset, type ImageAsset, type VideoAsset } from "@/stores/use-asset-store";
+import { AudioPreviewBar, AudioWaveArt } from "@/components/assets/asset-rich-cover";
+import { audioFileExtension } from "@/lib/character-voice-formats";
+import { downloadBrowserMedia } from "@/services/browser-download";
+import { creationResultAssetIds, creationResultStorageKeys, creationResultStorageKeysForMessage } from "@/lib/canvas/canvas-asset-handoff";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { resolveImageUrl } from "@/services/image-storage";
-import { Button } from "antd";
+import { App, Button } from "antd";
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { creationResultEntries } from "./creation-result-urls";
@@ -63,6 +66,7 @@ export function CreationMessageView({
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
     if (item.role === "user") return <CreationUserMessage item={item} shotNumber={shotNumber} onEditUserMessage={onEditUserMessage} />;
     const mode = item.mode || "text";
+    const mediaName = mode === "image" ? "图像" : mode === "audio" ? "音频" : "视频";
     const messageState = creationMessageState(item);
     const stateChip = messageState ? (
         <span className={`creation-message-state is-${messageState.tone}`}>
@@ -77,8 +81,8 @@ export function CreationMessageView({
                 <span className="creation-message-mark">
                     <Orbit />
                 </span>
-                <strong>{mode === "image" ? "图像生成" : "视频生成"}</strong>
-                {item.status === "done" ? <span className="creation-message-progress-copy">你的{mode === "video" ? "视频" : "图像"}已创建</span> : null}
+                <strong>{mediaName}生成</strong>
+                {item.status === "done" ? <span className="creation-message-progress-copy">你的{mediaName}已创建</span> : null}
                 {item.status === "done" ? (
                     <button type="button" className="creation-message-variant-action" onClick={onCreateVariant}>
                         <RefreshCw />
@@ -306,8 +310,13 @@ export function MediaResult({
     const [previewStorageKey, setPreviewStorageKey] = useState<string | undefined>(undefined);
     const [previewType, setPreviewType] = useState<"image" | "video">("image");
     const assets = useAssetStore((state) => state.assets);
+    const isAudio = item.mode === "audio";
     const storedResultUrls = item.resultUrls || [];
-    const resultStorageKeys = item.resultStorageKeys?.length ? item.resultStorageKeys : creationResultStorageKeys(assets, { messageId: item.id, taskIds: item.taskIds || [], resultUrls: storedResultUrls });
+    const resultStorageKeys = item.resultStorageKeys?.length
+        ? item.resultStorageKeys
+        : isAudio
+          ? creationResultStorageKeysForMessage(assets, { messageId: item.id, taskIds: item.taskIds || [] })
+          : creationResultStorageKeys(assets, { messageId: item.id, taskIds: item.taskIds || [], resultUrls: storedResultUrls });
     // 展示地址按 storageKey 保存；effect 重跑（素材库更新、续签）时不回退到历史 hint。
     const [resolvedByKey, setResolvedByKey] = useState<Record<string, string>>({});
     const [failedByKey, setFailedByKey] = useState<Record<string, boolean>>({});
@@ -341,11 +350,11 @@ export function MediaResult({
             };
         }
         // 历史记录只把 URL 当作短期 hint；真正恢复依赖稳定 storageKey，展示 URL 由访问缓存按需续签。
-        const resolver = item.mode === "video" ? resolveMediaUrl : resolveImageUrl;
+        const resolver = item.mode === "video" || item.mode === "audio" ? resolveMediaUrl : resolveImageUrl;
         void Promise.all(
             resultStorageKeys.map(async (storageKey, index) => {
                 if (resourceIdFromStorageKey(storageKey)) {
-                    await refreshRemote(index, storageKey);
+                    if (item.mode !== "audio") await refreshRemote(index, storageKey);
                     return;
                 }
                 const url = await resolver(storageKey, storedResultUrls[index] || "");
@@ -375,10 +384,18 @@ export function MediaResult({
             .catch(() => markResultMedia(key, "error"));
     };
     const fallbackRatio = creationAspectRatioValue(creationMediaAspectRatio(item.settings?.ratio, item.mode || "image"));
-    const { entries: resultEntries, resolving } = creationResultEntries({ storageKeys: resultStorageKeys, storedUrls: storedResultUrls, resolvedByKey, failedByKey, isVideo, isRemoteKey: (storageKey) => Boolean(resourceIdFromStorageKey(storageKey)) });
+    const { entries: resultEntries, resolving } = creationResultEntries({
+        storageKeys: resultStorageKeys,
+        storedUrls: storedResultUrls,
+        resolvedByKey,
+        failedByKey,
+        isVideo,
+        resolveOnPlay: isAudio,
+        isRemoteKey: (storageKey) => Boolean(resourceIdFromStorageKey(storageKey)),
+    });
     const alignedResultUrls = resultStorageKeys.length ? resultStorageKeys.map((storageKey) => resultEntries.find((entry) => entry.key === storageKey)?.url || "") : resultEntries.map((entry) => entry.url);
     const displayResultUrls = resultEntries.map((entry) => entry.url);
-    const resultAssetIds = alignedResultUrls.length || resultStorageKeys.length ? creationResultAssetIds(assets, { messageId: item.id, taskIds: item.taskIds || [], resultUrls: alignedResultUrls, resultStorageKeys }) : [];
+    const resultAssetIds = !isAudio && (alignedResultUrls.length || resultStorageKeys.length) ? creationResultAssetIds(assets, { messageId: item.id, taskIds: item.taskIds || [], resultUrls: alignedResultUrls, resultStorageKeys }) : [];
     const expectedResultCount = resultStorageKeys.length || alignedResultUrls.length;
     const canContinueWithResults = expectedResultCount > 0 && resultAssetIds.length === expectedResultCount;
     if (item.status === "pending") return <CreationMediaPending item={item} refreshing={refreshingResult} onRefresh={onRefreshResult} onRetry={onRetryFailure} />;
@@ -388,7 +405,7 @@ export function MediaResult({
         return (
             <CreationMediaNotice
                 tone="neutral"
-                icon={ImageOff}
+                icon={isAudio ? Music2 : ImageOff}
                 title="暂时没有可预览的结果"
                 description={item.taskIds?.length ? "结果可能还在载入或链接已过期，重新获取不会重新生成。" : "这次生成没有返回可预览的内容。"}
                 actions={
@@ -409,6 +426,20 @@ export function MediaResult({
                 }
             />
         );
+    if (isAudio) {
+        return (
+            <div className="creation-media-result">
+                {resultEntries.map(({ key, url }, index) => {
+                    const storageKey = resultStorageKeys.includes(key) ? key : undefined;
+                    const asset = assets.find((entry): entry is AudioAsset => entry.kind === "audio" && (storageKey ? entry.data.storageKey === storageKey : entry.data.url === url));
+                    const title = resultEntries.length > 1 ? `音频 ${index + 1}` : "生成音频";
+                    // 会话可早于素材库完成恢复；直接用稳定资源标识提供同一套试听控件，不生成重复素材。
+                    const preview: AudioAsset = asset ?? { kind: "audio", id: item.id, title, coverUrl: "", tags: [], createdAt: item.createdAt, updatedAt: item.createdAt, data: { url, storageKey, mimeType: "", bytes: 0 } };
+                    return <CreationAudioResult key={key} asset={preview} format={item.settings?.audio?.audioFormat} />;
+                })}
+            </div>
+        );
+    }
     const videoKey = resultEntries[0]?.key || resultStorageKeys[0] || "video";
     const videoState = displayResultUrls[0] ? mediaStates[videoKey] || "loading" : "loading";
     // 远端地址还在解析的结果位先按同样尺寸占位，不让结果区塌成一行操作按钮。
@@ -517,13 +548,52 @@ export function MediaResult({
     );
 }
 
+function CreationAudioResult({ asset, format }: { asset: AudioAsset; format?: string }) {
+    const { message } = App.useApp();
+    const [downloading, setDownloading] = useState(false);
+    const { storageKey, url, mimeType } = asset.data;
+    const detected = audioFileExtension(mimeType, url.split(/[?#]/, 1)[0]);
+    const extension = detected === "audio" ? (format === "pcm" ? "pcm" : audioFileExtension(`audio/${format || "mp3"}`)) : detected;
+    const download = async () => {
+        setDownloading(true);
+        try {
+            const name =
+                asset.title
+                    .replace(/[\\/:*?"<>|]/g, "_")
+                    .replace(/\.(?:mp3|wav|m4a|aac|flac|ogg|opus|pcm)$/i, "")
+                    .slice(0, 60) || "生成音频";
+            await downloadBrowserMedia({ storageKey, url, fileName: `${name}.${extension}` });
+        } catch {
+            message.error("无法下载音频，请稍后重试");
+        } finally {
+            setDownloading(false);
+        }
+    };
+    return (
+        <div>
+            <div className="relative h-28 overflow-hidden rounded-[var(--r-lg)] bg-[var(--creation-surface-muted)]">
+                <div className="h-16">
+                    <AudioWaveArt seed={asset.id} />
+                </div>
+                <AudioPreviewBar asset={asset} />
+            </div>
+            <div className="creation-media-actions">
+                <span>{extension.toUpperCase()}</span>
+                <Button type="link" size="small" loading={downloading} onClick={download} icon={<Download />}>
+                    下载音频
+                </Button>
+            </div>
+        </div>
+    );
+}
+
 /**
  * 生成中卡片：按最终画面比例占位，标题跟随真实任务阶段（排队 / 生成 / 保存 / 载入），
  * 底部三段进度与耗时；页面与任务连接中断时给出“立即刷新”，不把等待中断说成失败。
  */
 export function CreationMediaPending({ item, refreshing, onRefresh, onRetry }: { item: CreationMessage; refreshing: boolean; onRefresh: () => void; onRetry: () => void }) {
     const mode: CreationMode = item.mode || "image";
-    const kind = mode === "video" ? "video" : "image";
+    const kind = mode === "audio" || mode === "video" ? mode : "image";
     const phase: GenerationPhase = item.taskIds?.length ? generationTaskPhase({ status: item.generationStatus || "running", stage: item.generationStage, mediaStage: item.generationMediaStage }) : "submitting";
     const uncertain = phase === "uncertain";
     const progress =
@@ -534,9 +604,9 @@ export function CreationMediaPending({ item, refreshing, onRefresh, onRetry }: {
             : null;
     const elapsed = useTaskElapsed(item.createdAt);
     const hint = generationPhaseHint(phase, kind, item.generationStage);
-    const aspectRatio = creationMediaAspectRatio(item.settings?.ratio, mode);
+    const aspectRatio = mode === "audio" ? "3 / 1" : creationMediaAspectRatio(item.settings?.ratio, mode);
     const specs = creationPendingSpecs(item);
-    const Icon = mode === "video" ? Film : ImageIcon;
+    const Icon = mode === "video" ? Film : mode === "audio" ? Music2 : ImageIcon;
     return (
         <div
             className={`creation-media-pending is-${mode}`}
@@ -593,6 +663,7 @@ function CreationResultMediaError({ label }: { label: string }) {
 function creationPendingSpecs(item: CreationMessage) {
     const settings = item.settings;
     if (!settings) return "";
+    if (item.mode === "audio") return [settings.audio?.audioMode === "unified_edit" ? "配音" : "朗读", settings.audio?.audioFormat?.toUpperCase()].filter(Boolean).join(" · ");
     const ratio = settings.ratio && settings.ratio.toLowerCase() !== "auto" ? settings.ratio : "";
     if (item.mode === "video") return [ratio, settings.seconds ? `${settings.seconds} 秒` : "", settings.videoQuality ? `${settings.videoQuality.replace(/p$/i, "")}P` : ""].filter(Boolean).join(" · ");
     const count = Number(settings.count) || 1;

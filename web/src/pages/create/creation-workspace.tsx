@@ -11,11 +11,34 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 import { Reorder, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
 import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock3, Film, History, Image as ImageIcon, LoaderCircle, Maximize2, MessageSquareText, Minimize2, Plus, SlidersHorizontal, Trash2, Waves, X, Orbit, PenLine } from "lucide-react";
+import {
+    ArrowUp,
+    AudioLines,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Clapperboard,
+    Clock3,
+    Film,
+    History,
+    Image as ImageIcon,
+    LoaderCircle,
+    Maximize2,
+    MessageSquareText,
+    Minimize2,
+    Plus,
+    SlidersHorizontal,
+    Trash2,
+    Waves,
+    X,
+    Orbit,
+    PenLine,
+} from "lucide-react";
 
 import { WorkingGlow } from "@/components/ai/working-indicator";
 import { formatVideoResolutionLabel as videoResolutionLabel } from "@/lib/video-generation-options";
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
+import type { CanvasAudioSettingKey } from "@/components/canvas/canvas-audio-settings-popover";
 import { VoiceRecordingButton } from "@/components/conversation/voice-recording-button";
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
 import { ModelPicker } from "@/components/model-picker";
@@ -50,10 +73,12 @@ export { CreationMessageView } from "./creation-workspace-messages";
 export { CreationEmptyBanner, CreationEmptySuggest, CreationFeaturedWorks } from "./creation-workspace-empty";
 
 const CanvasPromptOptimizerDrawer = lazy(() => import("@/components/canvas/canvas-prompt-optimizer-drawer").then((module) => ({ default: module.CanvasPromptOptimizerDrawer })));
+const CanvasAudioSettingsPopover = lazy(() => import("@/components/canvas/canvas-audio-settings-popover").then((module) => ({ default: module.CanvasAudioSettingsPopover })));
 
 export const creationAssetCategoryLabels: Record<string, string> = { all: "全部素材", ...ASSET_CATEGORY_LABELS };
 
 export function CreationWorkspaceToolbar({
+    audioOnly = false,
     shots,
     onJumpToShot,
     onNewConversation,
@@ -61,6 +86,7 @@ export function CreationWorkspaceToolbar({
     onContinueCanvas,
     openingCanvas,
 }: {
+    audioOnly?: boolean;
     shots: CreationShotRailEntry[];
     onJumpToShot: (shot: CreationShotRailEntry) => void;
     onNewConversation: () => void;
@@ -79,59 +105,69 @@ export function CreationWorkspaceToolbar({
         return () => window.removeEventListener("mousedown", onPointerDown);
     }, [railOpen]);
     const mount = useWorkspaceTopBarMount();
+    const { t } = useTranslation();
     const toolbar = (
         <header className="creation-thread-toolbar">
-            <div className="creation-toolbar-shots" ref={railRef}>
-                <button type="button" className="creation-rail-trigger" aria-expanded={railOpen} aria-haspopup="listbox" onClick={() => setRailOpen((open) => !open)}>
-                    <Clapperboard />
-                    镜头时间线{shots.length > 0 ? <em className="creation-rail-count">{shots.length}</em> : null}
-                </button>
-                {railOpen ? (
-                    <div className="creation-rail-pop" role="listbox" aria-label="镜头时间线">
-                        <div className="creation-rail-pop-head">
-                            <span className="creation-rail-pop-title">
-                                镜头时间线<small>{shots.length ? `共 ${shots.length} 镜` : "空轨道"}</small>
-                            </span>
-                            <button type="button" className="creation-rail-pop-close" aria-label="关闭镜头列表" onClick={() => setRailOpen(false)}>
-                                <X />
-                            </button>
+            {audioOnly ? (
+                <span className="creation-rail-trigger">
+                    <AudioLines />
+                    {t("nav.creationTools.audio")}
+                </span>
+            ) : (
+                <div className="creation-toolbar-shots" ref={railRef}>
+                    <button type="button" className="creation-rail-trigger" aria-expanded={railOpen} aria-haspopup="listbox" onClick={() => setRailOpen((open) => !open)}>
+                        <Clapperboard />
+                        镜头时间线{shots.length > 0 ? <em className="creation-rail-count">{shots.length}</em> : null}
+                    </button>
+                    {railOpen ? (
+                        <div className="creation-rail-pop" role="listbox" aria-label="镜头时间线">
+                            <div className="creation-rail-pop-head">
+                                <span className="creation-rail-pop-title">
+                                    镜头时间线<small>{shots.length ? `共 ${shots.length} 镜` : "空轨道"}</small>
+                                </span>
+                                <button type="button" className="creation-rail-pop-close" aria-label="关闭镜头列表" onClick={() => setRailOpen(false)}>
+                                    <X />
+                                </button>
+                            </div>
+                            {shots.length ? (
+                                <ol className="creation-rail-list">
+                                    {shots.map((shot) => {
+                                        const resultStatus = shot.result?.status;
+                                        const resultNeedsSync = Boolean(shot.result && creationMessageNeedsResultSync(shot.result));
+                                        const statusLabel = resultStatus === "done" ? "完成" : resultNeedsSync ? "待同步" : resultStatus === "error" ? "生成失败" : resultStatus === "pending" ? "生成中" : resultStatus === "cancelled" ? "已停止" : "待生成";
+                                        return (
+                                            <li key={shot.key}>
+                                                <button
+                                                    type="button"
+                                                    role="option"
+                                                    aria-selected="false"
+                                                    className="creation-rail-row"
+                                                    onClick={() => {
+                                                        setRailOpen(false);
+                                                        onJumpToShot(shot);
+                                                    }}
+                                                >
+                                                    <span className="creation-rail-row-shot">{formatShotOrdinal(shot.ordinal - 1)}</span>
+                                                    <span className="creation-rail-row-prompt">{shot.user.content || "视频镜头"}</span>
+                                                    <span className={`creation-rail-row-state is-${resultNeedsSync ? "sync" : resultStatus || "idle"}`}>{statusLabel}</span>
+                                                </button>
+                                            </li>
+                                        );
+                                    })}
+                                </ol>
+                            ) : (
+                                <p className="creation-rail-empty">在下方发送一条视频消息，就会自动成为第 1 镜。</p>
+                            )}
                         </div>
-                        {shots.length ? (
-                            <ol className="creation-rail-list">
-                                {shots.map((shot) => {
-                                    const resultStatus = shot.result?.status;
-                                    const resultNeedsSync = Boolean(shot.result && creationMessageNeedsResultSync(shot.result));
-                                    const statusLabel = resultStatus === "done" ? "完成" : resultNeedsSync ? "待同步" : resultStatus === "error" ? "生成失败" : resultStatus === "pending" ? "生成中" : resultStatus === "cancelled" ? "已停止" : "待生成";
-                                    return (
-                                        <li key={shot.key}>
-                                            <button
-                                                type="button"
-                                                role="option"
-                                                aria-selected="false"
-                                                className="creation-rail-row"
-                                                onClick={() => {
-                                                    setRailOpen(false);
-                                                    onJumpToShot(shot);
-                                                }}
-                                            >
-                                                <span className="creation-rail-row-shot">{formatShotOrdinal(shot.ordinal - 1)}</span>
-                                                <span className="creation-rail-row-prompt">{shot.user.content || "视频镜头"}</span>
-                                                <span className={`creation-rail-row-state is-${resultNeedsSync ? "sync" : resultStatus || "idle"}`}>{statusLabel}</span>
-                                            </button>
-                                        </li>
-                                    );
-                                })}
-                            </ol>
-                        ) : (
-                            <p className="creation-rail-empty">在下方发送一条视频消息，就会自动成为第 1 镜。</p>
-                        )}
-                    </div>
-                ) : null}
-            </div>
+                    ) : null}
+                </div>
+            )}
             <div className="creation-toolbar-actions">
-                <Button size="small" loading={openingCanvas} onClick={onContinueCanvas}>
-                    画布中继续
-                </Button>
+                {!audioOnly && (
+                    <Button size="small" loading={openingCanvas} onClick={onContinueCanvas}>
+                        画布中继续
+                    </Button>
+                )}
                 <Tooltip title="新建创作">
                     <button type="button" aria-label="新建创作" className="creation-toolbar-action" onClick={onNewConversation}>
                         <Plus />
@@ -191,6 +227,7 @@ type ComposerProps = {
     setTransparentBackground: (value: string) => void;
     videoQuality: string;
     setVideoQuality: (value: string) => void;
+    setAudioSetting?: (key: CanvasAudioSettingKey, value: string) => void;
     count: string;
     setCount: (value: string) => void;
     textStreaming: boolean;
@@ -287,9 +324,9 @@ export function CreationComposer(props: ComposerProps) {
     const showWorkingSpinner = interactionBusy || (props.generationActive && !canSubmit);
     const showWorkingGlow = props.generationActive && !canSubmit;
     const placeholder = props.mode === "text" ? "描述你的故事、角色或想继续讨论的创意" : props.mode === "image" ? "描述画面、人物、场景、构图与风格" : "描述镜头内容、运动、光线与节奏";
-    const emptyPlaceholder = "输入你的镜头、画面或故事。也可以添加参考图开始创作";
+    const composerPlaceholder = props.mode === "audio" ? t("create.page.audioPlaceholder") : props.variant === "empty" ? "输入你的镜头、画面或故事。也可以添加参考图开始创作" : placeholder;
     const imageReferencesSupported = props.imageProfile.references.maxImages > 0;
-    const referencesSupported = props.mode === "image" ? imageReferencesSupported : props.mode !== "video" || props.maxReferences > 0;
+    const referencesSupported = props.mode === "image" ? imageReferencesSupported : props.mode === "audio" ? props.maxReferences > 0 : props.mode !== "video" || props.maxReferences > 0;
     const canAddMoreReferences = referencesSupported && props.attachments.length < props.maxReferences;
     const addReferenceLabel = interactionBusy ? (props.referenceReplacementBusy ? "正在替换参考图" : "生成中暂不能添加参考内容") : canAddMoreReferences ? "添加更多参考内容" : `已达到当前模型的参考内容上限（${props.maxReferences} 个）`;
     const handlePromptContentSizeChange = useCallback((naturalHeight: number) => {
@@ -428,8 +465,8 @@ export function CreationComposer(props: ComposerProps) {
                     return;
                 }
                 event.preventDefault();
-                event.dataTransfer.dropEffect = interactionBusy ? "none" : "copy";
-                setReferenceDragOver(!interactionBusy);
+                event.dataTransfer.dropEffect = interactionBusy || !referencesSupported ? "none" : "copy";
+                setReferenceDragOver(!interactionBusy && referencesSupported);
             }}
             onDragLeave={(event) => {
                 if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setReferenceDragOver(false);
@@ -440,14 +477,14 @@ export function CreationComposer(props: ComposerProps) {
                 if (event.defaultPrevented || !hasCreationReferenceDrop(event.dataTransfer)) return;
                 event.preventDefault();
                 event.stopPropagation();
-                if (interactionBusy) return;
+                if (interactionBusy || !referencesSupported) return;
                 const drop = readCreationReferenceDrop(event.dataTransfer);
                 if (drop) props.onReferenceDrop(drop);
             }}
         >
             {referenceDragOver || props.referenceDropBusy ? (
                 <div className="creation-reference-drop-hint" role="status">
-                    {props.referenceDropBusy ? "正在添加参考图…" : "松开添加参考图"}
+                    {props.mode === "audio" ? (props.referenceDropBusy ? "正在添加参考音频…" : "松开添加参考音频") : props.referenceDropBusy ? "正在添加参考图…" : "松开添加参考图"}
                 </div>
             ) : null}
             <div className="creation-chat-writing-surface">
@@ -467,7 +504,7 @@ export function CreationComposer(props: ComposerProps) {
                             containerClassName={`creation-chat-mention-container${props.variant === "empty" ? " h-full" : ""}`}
                             className="creation-chat-mention-editor creation-scrollbar"
                             style={{ color: "var(--creation-text)" }}
-                            placeholder={props.placeholderOverride || (props.variant === "empty" ? emptyPlaceholder : placeholder)}
+                            placeholder={props.placeholderOverride || composerPlaceholder}
                             aria-label="创作提示词，可使用 @ 引用当前参考内容或技能；回车发送，Shift+回车换行"
                             spellCheck
                             disabled={interactionBusy}
@@ -598,7 +635,7 @@ export function CreationComposer(props: ComposerProps) {
                         <Tooltip title={addReferenceLabel}>
                             <button type="button" className="creation-chat-control" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
                                 <Plus aria-hidden="true" />
-                                <span>参考内容</span>
+                                <span>{props.mode === "audio" ? t("create.page.audioReference") : "参考内容"}</span>
                             </button>
                         </Tooltip>
                     ) : null}
@@ -625,6 +662,18 @@ export function CreationComposer(props: ComposerProps) {
                     />
                     {props.mode === "video" || (props.mode === "image" && imageSettingsSupported) ? <GenerationSettingsMenu {...props} /> : null}
                     {props.mode === "video" ? <DurationMenu profile={props.videoProfile} seconds={props.seconds} onChange={props.setSeconds} /> : null}
+                    {props.mode === "audio" && props.model && props.setAudioSetting ? (
+                        <Suspense fallback={<LoaderCircle className="size-4 animate-spin" />}>
+                            <CanvasAudioSettingsPopover
+                                config={props.config}
+                                referenceAudioLabels={props.references.filter((item) => item.active && item.kind === "audio").map((item) => item.label)}
+                                references={props.references}
+                                onConfigChange={props.setAudioSetting}
+                                buttonClassName="creation-chat-control !max-w-[210px] !min-w-0"
+                                placement={embedded ? "bottom" : "top"}
+                            />
+                        </Suspense>
+                    ) : null}
                     {props.mode === "text" ? (
                         <>
                             <Tooltip title={interactionBusy ? "生成中，此开关将在下次发送时生效" : props.textStreaming ? "流式输出已开启" : "流式输出已关闭"}>
@@ -733,6 +782,7 @@ const creationModeItems: { mode: CreationMode; icon: ReactNode; label: string }[
     { mode: "video", icon: <Film />, label: "视频" },
     { mode: "image", icon: <ImageIcon />, label: "图片" },
     { mode: "text", icon: <MessageSquareText />, label: "文本" },
+    { mode: "audio", icon: <AudioLines />, label: "音频" },
 ];
 
 type CreationModeKey = CreationMode | "agent";
@@ -768,7 +818,7 @@ export function CreationModeCard({
                                     <button
                                         key={next}
                                         type="button"
-                                        className="creation-mode-pill"
+                                        className="creation-mode-pill max-[460px]:[&>svg]:hidden"
                                         data-mode={next}
                                         aria-pressed={active}
                                         aria-label={next === "agent" ? label : `${label}生成`}
@@ -800,7 +850,14 @@ function CreationModeTabs({ mode, onModeChange, orientation = "horizontal" }: { 
     const indicator = (pressed: boolean) => (pressed ? <motion.span layoutId={`creation-mode-indicator-${orientation}`} className="creation-mode-indicator" aria-hidden transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.dock} /> : null);
     return (
         <LayoutGroup id={`creation-mode-tabs-${orientation}`}>
-            <div className="creation-mode-tabs" role="group" aria-label="创作模式" data-active-mode={mode} data-orientation={orientation} style={{ gridTemplateColumns: orientation === "vertical" ? "minmax(0, 1fr)" : "repeat(3, minmax(0, 1fr))" }}>
+            <div
+                className="creation-mode-tabs"
+                role="group"
+                aria-label="创作模式"
+                data-active-mode={mode}
+                data-orientation={orientation}
+                style={{ gridTemplateColumns: orientation === "vertical" ? "minmax(0, 1fr)" : `repeat(${creationModeItems.length}, minmax(0, 1fr))` }}
+            >
                 {creationModeItems.map((item) => (
                     <button key={item.mode} type="button" className="creation-mode-button" data-mode={item.mode} aria-pressed={item.mode === mode} aria-label={`${item.label}生成`} onClick={() => onModeChange(item.mode)}>
                         {indicator(item.mode === mode)}

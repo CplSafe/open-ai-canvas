@@ -21,13 +21,16 @@ import { imageParameterRequest } from "@/lib/image-parameters";
 import { creationResultAssetIds, creationResultStorageKeysForMessage } from "@/lib/canvas/canvas-asset-handoff";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { audioUploadTitleFromFileName } from "@/lib/audio-upload-title";
+import type { CanvasAudioSettingKey } from "@/components/canvas/canvas-audio-settings-popover";
+import { isArkAudioConfig, normalizeAudioFormatForConfig } from "@/lib/audio-generation";
+import { creationAudioSettings } from "@/services/creation-history-payload";
 import { continueCreationConversationOnCanvas } from "@/services/creation-canvas-conversation";
 import { useAuthEntry } from "@/hooks/use-auth-entry";
 import { useExternalAssetSources } from "@/hooks/use-external-asset-sources";
 import { LEGACY_TEXT_THINKING_CONFIG, isThinkingLevel, resolveThinkingLevel, thinkingLevelsFor, type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
 import { modelCapabilityConfigFor, videoDurationAllowed, videoDurationOptions } from "@/lib/model-capabilities";
 import { preserveImageSettings as normalizeImageValue, mediaSettingIssues } from "@/lib/media-settings";
-import { inferVideoOperation, modelGroupReferenceLimits, resolveCompatibleModel, mergedImageCapabilityConfig, type ModelRequirements } from "@/lib/model-selection";
+import { audioReferenceCapacity, inferVideoOperation, modelGroupReferenceLimits, resolveCompatibleModel, mergedImageCapabilityConfig, type ModelRequirements } from "@/lib/model-selection";
 import type { BackendGenerationResult } from "@/services/api/generation-task";
 import type { Skill } from "@/services/api/skills";
 import type { GenerationTask } from "@/services/api/task-center";
@@ -155,7 +158,7 @@ export default function CreatePage() {
     const location = useLocation();
     const [params, setParams] = useSearchParams();
     const tool = !workspaceTeamId && location.pathname === "/create" ? parseCreationTool(params.get("tool")) : null;
-    const toolMode = tool === "remake" ? "video" : tool === "agent" || tool === "audio" ? null : tool;
+    const toolMode = tool === "remake" ? "video" : tool === "agent" ? null : tool;
     const [agentMode, setAgentMode] = useState(tool === "agent");
     const { message: toast, modal } = App.useApp();
     const navigate = useNavigate();
@@ -288,7 +291,10 @@ export default function CreatePage() {
         () => conversations.filter((conversation) => conversation.id === activeId || conversation.messages.length > 0).sort((left, right) => conversationTimestamp(right.updatedAt) - conversationTimestamp(left.updatedAt)),
         [activeId, conversations],
     );
-    const preferredModel = mode === "text" ? config.textModel : mode === "image" ? config.imageModel : config.videoModel;
+    const preferredModel = config[`${mode}Model`];
+    const [audioSettings, setAudioSettings] = useState<NonNullable<CreationSettings["audio"]>>({});
+    const setAudioSetting = (key: CanvasAudioSettingKey, value: string) => setAudioSettings((current) => ({ ...current, [key]: value }));
+    useLayoutEffect(() => setAudioSettings({}), [activeConversationScope]);
     const hasPrompt = Boolean(prompt.trim());
     const modelRequirements = useMemo<ModelRequirements>(
         () => ({
@@ -318,15 +324,23 @@ export default function CreatePage() {
         [attachments, config, preferredModel, count, hasPrompt, imageResolution, imageParameters, mode, quality, ratio, seconds, videoQuality],
     );
     const selectedModel = resolveCompatibleModel(config, preferredModel, modelRequirements) || preferredModel;
-    const generationConfig = useMemo(
-        () =>
-            mode === "video"
-                ? creationVideoConfig(config, selectedModel, { ratio, seconds, videoQuality })
-                : mode === "image"
-                  ? { ...config, model: selectedModel, imageModel: selectedModel, size: ratio, quality, imageResolution, imageParameters, count }
-                  : config,
-        [config, mode, ratio, seconds, selectedModel, videoQuality, quality, imageResolution, imageParameters, count],
-    );
+    const generationConfig = useMemo(() => {
+        if (mode === "audio") {
+            const audioConfig = { ...config, ...audioSettings, model: selectedModel, audioModel: selectedModel };
+            audioConfig.audioFormat = normalizeAudioFormatForConfig(audioConfig, audioConfig.audioFormat);
+            if (isArkAudioConfig(audioConfig)) {
+                audioConfig.audioMode = attachments.some((item) => creationAttachmentKind(item) === "audio") ? "unified_edit" : "tts";
+                audioConfig.audioVoice = "";
+                audioConfig.audioInstructions = "";
+            }
+            return audioConfig;
+        }
+        return mode === "video"
+            ? creationVideoConfig(config, selectedModel, { ratio, seconds, videoQuality })
+            : mode === "image"
+              ? { ...config, model: selectedModel, imageModel: selectedModel, size: ratio, quality, imageResolution, imageParameters, count }
+              : config;
+    }, [config, mode, ratio, seconds, selectedModel, videoQuality, quality, imageResolution, imageParameters, count, audioSettings, attachments]);
     const imageProfile = useMemo(() => modelCapabilityConfigFor(config, selectedModel).image!, [config, selectedModel]);
     const videoProfile = useMemo(() => modelCapabilityConfigFor(config, selectedModel).video!, [config, selectedModel]);
     const textThinkingConfig = useMemo(() => (mode === "text" ? modelCapabilityConfigFor(config, selectedModel).text?.thinking || LEGACY_TEXT_THINKING_CONFIG : undefined), [config, mode, selectedModel]);
@@ -345,8 +359,12 @@ export default function CreatePage() {
     };
     // 同名逻辑模型可能把文生视频、图生视频和全模态参考拆到不同路由。
     // 入口需要展示整个模型组的引用能力，添加素材后再由兼容路由选择具体模型。
-    const videoReferenceLimits = useMemo(() => (mode === "video" ? modelGroupReferenceLimits(config, preferredModel || selectedModel, "video") || { maxImages: 0, maxVideos: 0, maxAudios: 0 } : undefined), [config, mode, preferredModel, selectedModel]);
-    const maxReferences = mode === "video" ? (videoReferenceLimits?.maxImages || 0) + (videoReferenceLimits?.maxVideos || 0) + (videoReferenceLimits?.maxAudios || 0) : mode === "image" ? imageProfile.references.maxImages : 6;
+    const mediaReferenceLimits = useMemo(() => {
+        if (mode === "audio") return { maxImages: 0, maxVideos: 0, maxAudios: audioReferenceCapacity(config, selectedModel) };
+        if (mode === "video") return modelGroupReferenceLimits(config, preferredModel || selectedModel, "video") || { maxImages: 0, maxVideos: 0, maxAudios: 0 };
+        return undefined;
+    }, [config, mode, preferredModel, selectedModel]);
+    const maxReferences = mediaReferenceLimits ? mediaReferenceLimits.maxImages + mediaReferenceLimits.maxVideos + mediaReferenceLimits.maxAudios : mode === "image" ? imageProfile.references.maxImages : 6;
     const referenceImageSize = useMemo(() => {
         const imageAttachments = attachments.filter(isImageAttachment);
         if (imageAttachments.length !== 1) return undefined;
@@ -443,11 +461,11 @@ export default function CreatePage() {
     }, [composerPreferencesHydrated, composerPreferencesInitialized, mode, selectedModel, videoProfile]);
 
     useEffect(() => {
-        const reconciled = mode === "video" && videoReferenceLimits ? reconcileCreationAttachmentLimits(attachments, mentionReferences, videoReferenceLimits) : reconcileCreationAttachmentLimit(attachments, mentionReferences, maxReferences);
+        const reconciled = mediaReferenceLimits ? reconcileCreationAttachmentLimits(attachments, mentionReferences, mediaReferenceLimits) : reconcileCreationAttachmentLimit(attachments, mentionReferences, maxReferences);
         if (reconciled.attachments === attachments) return;
         setAttachments(reconciled.attachments);
         if (reconciled.removedReferences.length) setPrompt((current) => removeCreationReferenceTokens(current, reconciled.removedReferences));
-    }, [attachments, maxReferences, mentionReferences, mode, videoReferenceLimits]);
+    }, [attachments, maxReferences, mentionReferences, mode, mediaReferenceLimits]);
 
     useEffect(() => {
         if (!userSessionHydrated) return;
@@ -637,7 +655,7 @@ export default function CreatePage() {
                                     runtime.applyGenerationConsumerEffect(item, effectKey, (current) => ({
                                         ...current,
                                         status: current.mode === "image" ? current.status : ("done" as const),
-                                        content: current.mode === "video" ? t("create.status.videoGenerated") : t("create.status.imageGenerated"),
+                                        content: current.mode === "audio" ? t("create.status.audioGenerated") : current.mode === "video" ? t("create.status.videoGenerated") : t("create.status.imageGenerated"),
                                         error: undefined,
                                         errorKind: undefined,
                                         syncInterrupted: undefined,
@@ -800,9 +818,9 @@ export default function CreatePage() {
         setMode(next);
         rememberMode(next);
         const nextModels = selectableModelsByCapability(config, next);
-        const current = next === "text" ? config.textModel : next === "image" ? config.imageModel : config.videoModel;
+        const current = config[`${next}Model`];
         if (!nextModels.includes(current) && nextModels[0]) {
-            updateConfig(next === "text" ? "textModel" : next === "image" ? "imageModel" : "videoModel", nextModels[0]);
+            updateConfig(`${next}Model`, nextModels[0]);
         }
     };
 
@@ -825,10 +843,6 @@ export default function CreatePage() {
         toolDrafts.current.clear();
     }, [activeConversationScope]);
     useLayoutEffect(() => {
-        if (tool === "audio") {
-            navigate("/create/audio", { replace: true });
-            return;
-        }
         if (previousTool.current !== tool) {
             const old = previousTool.current;
             previousTool.current = tool;
@@ -898,9 +912,9 @@ export default function CreatePage() {
         () =>
             externalAssetSources.items.map((item) => ({
                 ...item,
-                disabledReason: creationLibraryDisabledReason(mode, item.external?.item.kind, videoReferenceLimits),
+                disabledReason: creationLibraryDisabledReason(mode, item.external?.item.kind, mediaReferenceLimits),
             })),
-        [externalAssetSources.items, mode, videoReferenceLimits],
+        [externalAssetSources.items, mode, mediaReferenceLimits],
     );
     const libraryItems = useMemo<AssetLibraryPickerItem[]>(
         () => [
@@ -914,11 +928,11 @@ export default function CreatePage() {
                     archived: asset.status === "archived",
                     asset,
                     searchText: (asset.tags || []).join(" "),
-                    disabledReason: creationLibraryDisabledReason(mode, asset.kind, videoReferenceLimits, Boolean(workspaceTeamId)),
+                    disabledReason: creationLibraryDisabledReason(mode, asset.kind, mediaReferenceLimits, Boolean(workspaceTeamId)),
                 })),
             ...externalLibraryItems,
         ],
-        [assets, externalLibraryItems, mode, videoReferenceLimits],
+        [assets, externalLibraryItems, mode, mediaReferenceLimits],
     );
     const uploadCreationAsset = async (file: File) => {
         const { uploadImage, uploadMediaFile } = await loadCreationRuntime();
@@ -977,7 +991,7 @@ export default function CreatePage() {
             setLibraryOpen(false);
             return;
         }
-        const next = creationLibrarySelectionToAttachments(selectedIds, pickedItems, mode, videoReferenceLimits);
+        const next = creationLibrarySelectionToAttachments(selectedIds, pickedItems, mode, mediaReferenceLimits);
         if (!next.length) return;
         const selected = new Set(selectedIds);
         const cachedIds = new Set(useAssetStore.getState().assets.map((asset) => asset.id));
@@ -985,7 +999,7 @@ export default function CreatePage() {
         if (uncachedAssetIds.length) await loadAssetsForUse(uncachedAssetIds);
         setAttachments((current) => {
             const candidates = [...current.filter((item) => !next.some((candidate) => candidate.id === item.id)), ...next];
-            const reconciled = mode === "video" && videoReferenceLimits ? reconcileCreationAttachmentLimits(candidates, [], videoReferenceLimits) : reconcileCreationAttachmentLimit(candidates, [], maxReferences);
+            const reconciled = mediaReferenceLimits ? reconcileCreationAttachmentLimits(candidates, [], mediaReferenceLimits) : reconcileCreationAttachmentLimit(candidates, [], maxReferences);
             if (reconciled.attachments.length < candidates.length) toast.warning(t("create.page.referenceLimitExceeded"));
             return reconciled.attachments;
         });
@@ -994,9 +1008,14 @@ export default function CreatePage() {
 
     const addComposerReferences = async (drop: CreationReferenceDrop) => {
         if (!requireCreationLogin() || busy || referenceReplacementBusy || referenceDropLock.current) return;
-        const maxImages = mode === "video" ? videoReferenceLimits?.maxImages || 0 : maxReferences;
+        const maxImages = mediaReferenceLimits?.maxImages ?? maxReferences;
         const maxAttachments = mode === "video" ? Infinity : maxReferences;
-        if (maxImages <= 0) {
+        const isAudioDrop = mode === "audio";
+        if (isAudioDrop && (drop.kind !== "files" || !maxReferences)) {
+            toast.warning("请选择支持参考音频的模型并拖入音频文件");
+            return;
+        }
+        if (!isAudioDrop && maxImages <= 0) {
             toast.warning("当前模型或模式不支持参考图");
             return;
         }
@@ -1021,12 +1040,12 @@ export default function CreatePage() {
                 });
                 return;
             }
-            const files = drop.files.filter((file) => file.type.startsWith("image/"));
-            if (files.length !== drop.files.length) toast.warning("这里只能拖入图片文件");
-            // 逐张上传，先检查容量；多文件保留原始顺序，失败不阻止后续合法图片。
+            const files = drop.files.filter((file) => file.type.startsWith(isAudioDrop ? "audio/" : "image/"));
+            if (files.length !== drop.files.length) toast.warning(isAudioDrop ? "这里只能拖入音频文件" : "这里只能拖入图片文件");
+            // 按顺序上传；先检查容量，失败不阻止后续合法素材。
             for (const file of files) {
                 if (!active()) break;
-                if (attachmentsRef.current.length >= maxAttachments || attachmentsRef.current.filter((item) => item.type.startsWith("image/")).length >= maxImages) {
+                if (attachmentsRef.current.length >= maxAttachments || (!isAudioDrop && attachmentsRef.current.filter((item) => item.type.startsWith("image/")).length >= maxImages)) {
                     toast.warning(t("create.page.referenceLimitExceeded"));
                     break;
                 }
@@ -1034,15 +1053,15 @@ export default function CreatePage() {
                     const { asset, attachment } = await uploadCreationAsset(file);
                     if (!active()) break;
                     if (asset) addAsset(asset);
-                    const next = appendCreationReference(attachmentsRef.current, attachment, maxImages, maxAttachments);
+                    const next = isAudioDrop ? [...attachmentsRef.current, attachment] : appendCreationReference(attachmentsRef.current, attachment, maxImages, maxAttachments);
                     attachmentsRef.current = next;
                     setAttachments(next);
                 } catch (error) {
-                    if (active()) toast.error(error instanceof Error ? error.message : "参考图上传失败");
+                    if (active()) toast.error(error instanceof Error ? error.message : "参考素材上传失败");
                 }
             }
         } catch (error) {
-            toast.error(error instanceof Error ? error.message : "添加参考图失败");
+            toast.error(error instanceof Error ? error.message : "添加参考素材失败");
         } finally {
             referenceDropLock.current = false;
             setReferenceDropBusy(false);
@@ -1126,7 +1145,7 @@ export default function CreatePage() {
         [addAsset, busy, referenceReplacementBusy, replaceAttachmentReference, requireCreationLogin, toast],
     );
 
-    const inputIssue = remake ? remakeInputError(attachments) : "";
+    const inputIssue = remake ? remakeInputError(attachments) : mode === "audio" && generationConfig.audioMode === "unified_edit" && !attachments.length ? "请添加参考音频或切换为文本朗读" : "";
     const submit = async (retryContext?: CreationRetryContext, retryLockKey?: string) => {
         const releaseRetryLock = () => {
             if (retryLockKey) retryPreparingRef.current.delete(retryLockKey);
@@ -1179,14 +1198,14 @@ export default function CreatePage() {
             releaseSubmitGate();
             return;
         }
-        const reconciledAttachments = mode === "video" && videoReferenceLimits ? reconcileCreationAttachmentLimits(attachments, mentionReferences, videoReferenceLimits) : reconcileCreationAttachmentLimit(attachments, mentionReferences, maxReferences);
+        const reconciledAttachments = mediaReferenceLimits ? reconcileCreationAttachmentLimits(attachments, mentionReferences, mediaReferenceLimits) : reconcileCreationAttachmentLimit(attachments, mentionReferences, maxReferences);
         if (reconciledAttachments.attachments !== attachments) {
             toast.warning(t("create.page.referencesAdjusting"));
             releaseRetryLock();
             releaseSubmitGate();
             return;
         }
-        const settings = { ratio, seconds, quality, videoQuality, count, ...(remake && { remake: true }) };
+        const settings = { ratio, seconds, quality, videoQuality, count, ...(remake && { remake: true }), ...(mode === "audio" && { audio: creationAudioSettings(generationConfig) }) };
         const references = selectedCreationReferences(text, mentionReferences);
         // 后端对图片和视频使用不同的参考字段；这里先拆分，避免媒体类型在写入任务时被误判。
         const { referenceImages, referenceVideos, referenceAudios } = splitCreationAttachments(attachments);
@@ -1397,22 +1416,21 @@ export default function CreatePage() {
             } else {
                 const result = await runtime.runGenerationOperationOnce(retryContext?.clientOperationId, () =>
                     runtime.runBackendGenerationTask({
-                        mode: "video",
+                        mode,
                         prompt: expandedPrompt,
                         config: requestConfig,
-                        referenceImages,
-                        referenceVideos,
+                        ...(mode === "video" && { referenceImages, referenceVideos }),
                         referenceAudios,
                         signal: requestLifecycle.signal,
-                        metadata: { source: "create-page", conversationId: activeConversation.id, messageId: assistantMessage.id, videoEditOperation: videoOperation, ...referenceMetadata },
+                        metadata: { source: "create-page", conversationId: activeConversation.id, messageId: assistantMessage.id, ...(mode === "video" && { videoEditOperation: videoOperation }), ...referenceMetadata },
                         onTaskUpdate: bindTask,
                         ...retryContext,
                     }),
                 );
-                if (!result.video?.dataUrl) throw new Error(t("create.page.noVideoResult"));
+                if (!result[mode]?.dataUrl) throw new Error(t(mode === "audio" ? "create.page.noAudioResult" : "create.page.noVideoResult"));
                 const taskId = Array.from(boundTaskIds)[0];
                 if (!taskId) throw new Error(t("create.page.missingTaskId"));
-                const task = completedCreationGenerationTask(runtime, { taskId, task: boundTasks.get(taskId), mode: "video", prompt: expandedPrompt, result, conversationId: activeConversation.id, messageId: assistantMessage.id });
+                const task = completedCreationGenerationTask(runtime, { taskId, task: boundTasks.get(taskId), mode, prompt: expandedPrompt, result, conversationId: activeConversation.id, messageId: assistantMessage.id });
                 const materialized = await runtime.consumeGenerationTaskMessage(
                     task,
                     assistantMessage.id,
@@ -1422,7 +1440,7 @@ export default function CreatePage() {
                                 runtime.applyGenerationConsumerEffect(item, effectKey, (current) => ({
                                     ...current,
                                     status: "done" as const,
-                                    content: t("create.status.videoGenerated"),
+                                    content: t(mode === "audio" ? "create.status.audioGenerated" : "create.status.videoGenerated"),
                                     resultUrls,
                                     ...(resultStorageKeys.length ? { resultStorageKeys } : {}),
                                 })).value,
@@ -1430,7 +1448,7 @@ export default function CreatePage() {
                     },
                     { signal: requestLifecycle.signal },
                 );
-                if (!runtime.generationTaskMaterializedUrls(materialized)[0]) throw new Error(t("create.page.videoResultUnavailable"));
+                if (!runtime.generationTaskMaterializedUrls(materialized)[0]) throw new Error(t(mode === "audio" ? "create.page.audioResultUnavailable" : "create.page.videoResultUnavailable"));
             }
             updateOriginAssistant((item) => ({ ...item, status: "done" }));
         } catch (error) {
@@ -1627,7 +1645,8 @@ export default function CreatePage() {
         setPrompt(item.content);
         setAttachments(item.attachments ? [...item.attachments] : []);
         setDraftReferences(item.references ? [...item.references] : []);
-        if (item.model) updateConfig(nextMode === "text" ? "textModel" : nextMode === "image" ? "imageModel" : "videoModel", item.model);
+        if (item.model) updateConfig(`${nextMode}Model`, item.model);
+        if (nextMode === "audio") setAudioSettings(creationAudioSettings(nextSettings?.audio));
         if (!nextSettings) return;
         setRatio(nextSettings.ratio);
         setSeconds(nextSettings.seconds);
@@ -1782,7 +1801,8 @@ export default function CreatePage() {
         imageProfile,
         videoProfile,
         config: generationConfig,
-        onModelChange: (value: string) => updateConfig(mode === "text" ? "textModel" : mode === "image" ? "imageModel" : "videoModel", value),
+        onModelChange: (value: string) => updateConfig(`${mode}Model`, value),
+        setAudioSetting,
         ratio,
         setRatio: setComposerRatio,
         seconds,
@@ -1811,7 +1831,7 @@ export default function CreatePage() {
         composerFocusRef,
         onPromptFocus: loadAddedSkills,
         onSubmit: () => {
-            if (prompt.trim() && !busy && !referenceReplacementBusy) trackSiteTrafficAction(mode === "text" ? "creation_submit_text" : mode === "image" ? "creation_submit_image" : "creation_submit_video");
+            if (mode !== "audio" && prompt.trim() && !busy && !referenceReplacementBusy) trackSiteTrafficAction(mode === "text" ? "creation_submit_text" : mode === "image" ? "creation_submit_image" : "creation_submit_video");
             void submit();
         },
     };
@@ -1887,7 +1907,7 @@ export default function CreatePage() {
                                 <header className="creation-start-heading">
                                     <div>
                                         <h1>{tool ? t(`nav.creationTools.${tool}`) : themeHomeHeading || t("create.page.heading", { brand: brandName })}</h1>
-                                        <p>{remake ? "添加一段有权使用的视频和主体参考图，沿用原片的运镜、动作与剪辑节奏。" : t("create.page.subheading")}</p>
+                                        <p>{remake ? "添加一段有权使用的视频和主体参考图，沿用原片的运镜、动作与剪辑节奏。" : t(mode === "audio" && !agentMode ? "create.page.audioSubheading" : "create.page.subheading")}</p>
                                     </div>
                                 </header>
                                 <div className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
@@ -1965,6 +1985,7 @@ export default function CreatePage() {
                 ) : (
                     <div className="creation-thread-workbench">
                         <CreationWorkspaceToolbar
+                            audioOnly={mode === "audio" && activeConversation.messages.every((item) => item.mode === "audio")}
                             onNewConversation={startNewConversationFromHistory}
                             onOpenHistory={() => setHistoryOpen(true)}
                             shots={videoShots}
@@ -2019,10 +2040,10 @@ export default function CreatePage() {
                 <Suspense fallback={null}>
                     <AssetLibraryPickerModal
                         remoteLibrary
-                        remoteKind={workspaceTeamId ? "text" : undefined}
+                        remoteKind={workspaceTeamId ? "text" : mode === "audio" ? "audio" : undefined}
                         confirmLabel={workspaceTeamId ? (count) => `插入文本（${count}）` : undefined}
                         acceptRemoteItems
-                        remoteItemDisabledReason={(asset) => creationLibraryDisabledReason(mode, asset.kind, videoReferenceLimits, Boolean(workspaceTeamId))}
+                        remoteItemDisabledReason={(asset) => creationLibraryDisabledReason(mode, asset.kind, mediaReferenceLimits, Boolean(workspaceTeamId))}
                         open={libraryOpen}
                         items={libraryItems}
                         categoryLabels={{ ...creationAssetCategoryLabels, ...externalAssetSources.categoryLabels }}
@@ -2033,16 +2054,19 @@ export default function CreatePage() {
                                 ? undefined
                                 : {
                                       accept: creationUploadAccept(mode),
-                                      description: mode === "text" ? t("create.page.uploadHintText") : mode === "video" ? t("create.page.uploadHintVideo") : t("create.page.uploadHintImage"),
+                                      description: mode === "audio" ? "上传参考音频" : mode === "text" ? t("create.page.uploadHintText") : mode === "video" ? t("create.page.uploadHintVideo") : t("create.page.uploadHintImage"),
                                       onUpload: uploadLibraryAssets,
-                                      external: {
-                                          accept: "image/*",
-                                          description: t("create.page.uploadHintEagle"),
-                                          onUpload: (files, folderId) => {
-                                              if (!requireCreationLogin()) return Promise.resolve([]);
-                                              return externalAssetSources.uploadExternalFiles(files, folderId);
-                                          },
-                                      },
+                                      external:
+                                          mode === "audio"
+                                              ? undefined
+                                              : {
+                                                    accept: "image/*",
+                                                    description: t("create.page.uploadHintEagle"),
+                                                    onUpload: (files, folderId) => {
+                                                        if (!requireCreationLogin()) return Promise.resolve([]);
+                                                        return externalAssetSources.uploadExternalFiles(files, folderId);
+                                                    },
+                                                },
                                   }
                         }
                         onClose={() => setLibraryOpen(false)}

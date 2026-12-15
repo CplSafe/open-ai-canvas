@@ -4,12 +4,13 @@ import { formatVideoResolutionLabel as videoResolutionLabel, VIDEO_RESOLUTION_OP
 import { imageQualityDescription, imageQualityLabel } from "@/lib/image-quality";
 import type { CreationAttachment, CreationMode } from "./creation-assets";
 import type { CreationReference } from "./creation-references";
+import type { CanvasAudioSettingKey } from "@/components/canvas/canvas-audio-settings-popover";
 import { currentLocale, translate } from "@/i18n";
 
 export type { CreationMode };
 
 export type CreationStatus = "streaming" | "pending" | "done" | "error" | "cancelled";
-export type CreationSettings = { ratio: string; seconds: string; quality: string; videoQuality: string; count: string; remake?: boolean };
+export type CreationSettings = { ratio: string; seconds: string; quality: string; videoQuality: string; count: string; remake?: boolean; audio?: Partial<Record<CanvasAudioSettingKey, string>> };
 export type CreationRetryContext = GenerationRetryContext & { retryContextsByBatchIndex?: GenerationRetryContext[] };
 
 export type CreationMessage = {
@@ -51,6 +52,9 @@ export type CreationMessage = {
 export type CreationConversation = { id: string; title: string; updatedAt: string; canvasId?: string; messages: CreationMessage[] };
 
 export const modeLabels: Record<CreationMode, string> = {
+    get audio() {
+        return translate("create.mode.audio");
+    },
     get text() {
         return translate("create.mode.text");
     },
@@ -63,6 +67,9 @@ export const modeLabels: Record<CreationMode, string> = {
 };
 export const defaultCreationMode: CreationMode = "image";
 export const shotScriptLabels: Record<CreationMode, string> = {
+    get audio() {
+        return translate("create.shotScript.audio");
+    },
     get text() {
         return translate("create.shotScript.text");
     },

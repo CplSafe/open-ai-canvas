@@ -7,7 +7,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { App, Button, Dropdown, Input } from "antd";
 import { displayCreationPrompt } from "./creation-references";
 import { AppDrawer } from "@/components/ui/product/app-drawer";
-import { Clapperboard, Download, Image as ImageIcon, MessageSquareText, MoreHorizontal, Pencil, Plus, Search, Trash2, X, Orbit } from "lucide-react";
+import { Clapperboard, Download, Image as ImageIcon, MessageSquareText, MoreHorizontal, Music2, Pencil, Plus, Search, Trash2, X, Orbit } from "lucide-react";
 import { conversationTimestamp } from "./creation-conversations";
 import { formatMessageTime } from "./creation-workspace-messages";
 import { useTranslation } from "react-i18next";
@@ -106,11 +106,9 @@ export function CreationHistoryDrawer({
         const query = keyword.trim().toLowerCase();
         if (!query) return conversations;
         return conversations.filter((conversation) => {
-            const latest = conversationPreviewMessage(conversation);
             const searchable = [
                 conversation.title,
-                ...conversation.messages.flatMap((message) => [message.content, displayCreationPrompt(message.content, message.references || [])]),
-                latest?.mode ? modeLabels[latest.mode] : t("create.history.creation"),
+                ...conversation.messages.flatMap((message) => [message.content, displayCreationPrompt(message.content, message.references || []), message.mode ? modeLabels[message.mode] : t("create.history.creation")]),
                 formatConversationTime(conversation.updatedAt),
             ]
                 .filter(Boolean)
@@ -158,7 +156,7 @@ export function CreationHistoryDrawer({
                             const showGroupHead = !keyword.trim() && (index === 0 || creationConversationBucket(conversation.updatedAt) !== creationConversationBucket(visibleConversations[index - 1].updatedAt));
                             const latest = conversationPreviewMessage(conversation);
                             const active = conversation.id === activeId;
-                            const HistoryTypeIcon = latest?.mode === "video" ? Clapperboard : latest?.mode === "image" ? ImageIcon : latest?.mode === "text" ? MessageSquareText : Orbit;
+                            const HistoryTypeIcon = latest?.mode === "video" ? Clapperboard : latest?.mode === "image" ? ImageIcon : latest?.mode === "audio" ? Music2 : latest?.mode === "text" ? MessageSquareText : Orbit;
                             return [
                                 showGroupHead ? (
                                     <li key={`${conversation.id}-group`} className="creation-history-group-head">
@@ -272,7 +270,7 @@ export function buildConversationExportMarkdown(conversation: CreationConversati
     const lines: string[] = [`# ${conversation.title.trim() || translate("create.conversation.untitled")}`, ""];
     for (const message of conversation.messages) {
         const stamp = formatMessageTime(message.createdAt);
-        const modeTag = message.mode && message.mode !== "text" ? (message.mode === "image" ? `[${translate("create.message.imageGeneration")}] ` : `[${translate("create.message.videoGeneration")}] `) : "";
+        const modeTag = message.mode && message.mode !== "text" ? `[${translate(`create.message.${message.mode}Generation`)}] ` : "";
         const speaker = message.role === "user" ? userName || translate("create.history.exportMe") : assistantName;
         if (message.role === "user") {
             const prompt = displayCreationPrompt(message.content, message.references || []).trim();
@@ -281,7 +279,7 @@ export function buildConversationExportMarkdown(conversation: CreationConversati
         } else {
             const body = (message.content || "").trim();
             if (body) lines.push(`## ${speaker} · ${stamp}`, "", `${modeTag}${body}`, "");
-            else if (message.resultUrls?.length) lines.push(`## ${speaker} · ${stamp}`, "", `${modeTag}${translate("create.history.exportGenerated")}`, "");
+            else if (message.resultUrls?.length || message.resultStorageKeys?.length) lines.push(`## ${speaker} · ${stamp}`, "", `${modeTag}${translate("create.history.exportGenerated")}`, "");
             else continue;
             if (message.reasoning?.trim()) lines.push(`> ${translate("create.history.exportReasoning")}`, message.reasoning.trim(), "");
         }

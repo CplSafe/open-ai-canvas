@@ -46,7 +46,7 @@ export type ModelReferenceLimits = {
  */
 export function audioReferenceCapacity(config: AiConfig, model: string) {
     const protocol = audioProtocol(config, model);
-    return protocol === "doubao-streaming-tts" || protocol === "evolink-seed-audio" ? 3 : 0;
+    return protocol === "doubao-streaming-tts" || protocol === "evolink-seed-audio" || protocol === "volcengine-ark-audio" ? 3 : 0;
 }
 
 export function isDoubaoAudioModel(config: AiConfig, model: string) {

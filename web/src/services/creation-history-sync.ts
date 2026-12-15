@@ -1,6 +1,6 @@
 import type { CreationConversation, CreationMessage } from "@/pages/create/creation-types";
 import type { HistoryDetail, HistoryMutation, HistorySummary } from "./api/creation-history";
-import { conversationFromHistory, historyFingerprint as fingerprint, historyMessagePayload, historyMetadata } from "./creation-history-payload";
+import { conversationFromHistory, creationAudioSettings, historyFingerprint as fingerprint, historyMessagePayload, historyMetadata } from "./creation-history-payload";
 import { persistableCreationConversations } from "./creation-conversation-store";
 import { createClientId } from "@/lib/client-id";
 
@@ -218,7 +218,12 @@ export class CreationHistorySync {
                     const current = local.messages.find((m) => m.id === message.id);
                     if (!current || conflicts.has(message.id)) return message;
                     const old = known.get(message.id);
-                    return old && fingerprint(historyMessagePayload(old)) === fingerprint(historyMessagePayload(current)) ? message : current;
+                    if (!old || fingerprint(historyMessagePayload(old)) !== fingerprint(historyMessagePayload(current))) return current;
+                    // 云端协议不保存音频参数。只有同一条消息的确认或状态更新才沿用本机参数。
+                    if (message.mode === "audio" && message.settings && current.mode === "audio" && current.settings?.audio && message.model === current.model && message.createdAt === current.createdAt && message.role === current.role) {
+                        return { ...message, settings: { ...message.settings, audio: creationAudioSettings(current.settings.audio) } };
+                    }
+                    return message;
                 });
                 const tombstones = new Set(detail.messages.filter((m) => m.deleted).map((m) => m.id));
                 remote.messages.push(...local.messages.filter((m) => !serverIDs.has(m.id) && !tombstones.has(m.id)));

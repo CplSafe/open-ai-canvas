@@ -57,6 +57,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         noResult: "Die Aufgabe wurde ohne Ergebnis beendet",
     },
     status: {
+        audioGenerated: "Audio generiert",
         videoGenerated: "Video generiert",
         imageGenerated: "Bild generiert",
         imagesPartiallyGenerated: "{{done}} Bilder generiert, {{failed}} fehlgeschlagen",
@@ -101,11 +102,13 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         currentTitle: "Aktuelle Referenz",
     },
     mode: {
+        audio: "Audio",
         text: "Text",
         image: "Bild",
         video: "Video",
     },
     shotScript: {
+        audio: "Audioskript",
         text: "Kreative Notizen",
         image: "Bildanweisung",
         video: "Shot-Skript",
@@ -173,11 +176,17 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         exportReasoning: "Denkprozess:",
     },
     message: {
+        audioGeneration: "Audiogenerierung",
         you: "Du",
         imageGeneration: "Bildgenerierung",
         videoGeneration: "Videogenerierung",
     },
     page: {
+        audioSubheading: "Schreibe deinen Text und beschreibe Stimme, Tonfall und Hintergrundmusik.",
+        audioPlaceholder: "Gib den Text ein oder beschreibe den Klang, etwa eine warme Stimme, die zu leiser Klaviermusik „Guten Morgen“ sagt.",
+        audioReference: "Referenzaudio",
+        noAudioResult: "Die Aufgabe hat kein Audio zurückgegeben",
+        audioResultUnavailable: "Das Audio ist derzeit nicht verfügbar",
         taskSyncFailed: "Der Aufgabenstatus kann gerade nicht synchronisiert werden. Aktualisiere später.",
         taskStillRunning: "Wird noch generiert. Das Ergebnis erscheint automatisch, sobald es fertig ist.",
         resultNotLoaded: "Das Ergebnis wurde generiert, kann aber gerade nicht geladen werden. Versuche es später erneut.",

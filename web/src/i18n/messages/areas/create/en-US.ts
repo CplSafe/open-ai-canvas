@@ -57,6 +57,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         noResult: "The task ended without returning a result",
     },
     status: {
+        audioGenerated: "Audio generated",
         videoGenerated: "Video generated",
         imageGenerated: "Image generated",
         imagesPartiallyGenerated: "{{done}} images generated, {{failed}} failed",
@@ -101,11 +102,13 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         currentTitle: "Current reference",
     },
     mode: {
+        audio: "Audio",
         text: "Text",
         image: "Image",
         video: "Video",
     },
     shotScript: {
+        audio: "Audio script",
         text: "Creative notes",
         image: "Image direction",
         video: "Shot script",
@@ -173,11 +176,17 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         exportReasoning: "Reasoning:",
     },
     message: {
+        audioGeneration: "Audio generation",
         you: "You",
         imageGeneration: "Image generation",
         videoGeneration: "Video generation",
     },
     page: {
+        audioSubheading: "Write a line and describe the voice, tone and background music.",
+        audioPlaceholder: "Enter a script or describe the sound, such as a warm voice saying “Good morning” over soft piano music.",
+        audioReference: "Reference audio",
+        noAudioResult: "The task returned no audio",
+        audioResultUnavailable: "The audio is currently unavailable",
         taskSyncFailed: "Task status can't be synced right now. Refresh later.",
         taskStillRunning: "Still generating. The result will appear when it's done.",
         resultNotLoaded: "The result was generated but can't be loaded right now. Try again later.",

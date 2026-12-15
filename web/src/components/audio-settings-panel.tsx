@@ -5,6 +5,7 @@ import {
     audioFormatOptionsForConfig,
     audioSpeedLabel,
     audioVoiceOptionsForConfig,
+    isArkAudioConfig,
     isDoubaoAudioConfig,
     isEvoLinkSeedAudioConfig,
     isEvoLinkQwenAudioConfig,
@@ -34,6 +35,7 @@ type AudioSettingsPanelProps = {
 export function AudioSettingsPanel({ config, referenceAudioLabels, references = [], onBindingsChange, onConfigChange, theme, showTitle = true, className = "w-[var(--panel-width-compact)] space-y-4" }: AudioSettingsPanelProps) {
     const listId = useId();
     const doubao = isDoubaoAudioConfig(config);
+    const ark = isArkAudioConfig(config);
     const evoLinkSeed = isEvoLinkSeedAudioConfig(config);
     const qwenAudio = isEvoLinkQwenAudioConfig(config);
     const miniMax = isMiniMaxSpeechConfig(config);
@@ -44,22 +46,24 @@ export function AudioSettingsPanel({ config, referenceAudioLabels, references = 
     const format = normalizeAudioFormatForConfig(config, config.audioFormat);
     const speed = normalizeAudioSpeedValue(config.audioSpeed);
     const selectVoice = (value: string) => onConfigChange("audioVoice", value);
-    const referenceVoice = config.audioMode === "unified_edit" && Boolean(referenceAudioLabels?.length);
+    const referenceVoice = (ark || config.audioMode === "unified_edit") && Boolean(referenceAudioLabels?.length);
     const audioReferences = references.filter((reference) => reference.active && reference.kind === "audio");
     const characterReferences = references.filter((reference) => reference.active && reference.kind === "character");
     return (
         <ImageSettingsTheme theme={theme}>
             <section className={className} style={{ color: theme.node.text }} onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()} aria-label="音频生成参数">
                 {showTitle ? <h3 className="text-base font-semibold">音频设置</h3> : null}
-                <Radio.Group
-                    aria-label="音频生成模式"
-                    value={config.audioMode === "tts" || config.audioMode === "unified_edit" ? config.audioMode : referenceAudioLabels?.length ? "unified_edit" : "tts"}
-                    onChange={(event) => onConfigChange("audioMode", event.target.value)}
-                    options={[
-                        { label: "朗读", value: "tts" },
-                        { label: "配音", value: "unified_edit" },
-                    ]}
-                />
+                {!ark && (
+                    <Radio.Group
+                        aria-label="音频生成模式"
+                        value={config.audioMode === "tts" || config.audioMode === "unified_edit" ? config.audioMode : referenceAudioLabels?.length ? "unified_edit" : "tts"}
+                        onChange={(event) => onConfigChange("audioMode", event.target.value)}
+                        options={[
+                            { label: "朗读", value: "tts" },
+                            { label: "配音", value: "unified_edit" },
+                        ]}
+                    />
+                )}
                 {referenceVoice && characterReferences.length && onBindingsChange ? (
                     <fieldset className="space-y-2">
                         <legend className="text-xs" style={{ color: theme.node.muted }}>
@@ -97,7 +101,11 @@ export function AudioSettingsPanel({ config, referenceAudioLabels, references = 
                     <legend className="mb-2 text-xs" style={{ color: theme.node.muted }}>
                         音色
                     </legend>
-                    {referenceVoice ? (
+                    {ark ? (
+                        <p className="text-xs leading-5" style={{ color: theme.node.muted }}>
+                            {referenceVoice ? `参考音频：${referenceAudioLabels!.join("、")}。请在提示词里写清台词和语气。` : "在提示词里描述音色、语气和背景声音，例如「用温暖的女声说：早上好」。"}
+                        </p>
+                    ) : referenceVoice ? (
                         <p className="text-xs leading-5" style={{ color: theme.node.muted }}>
                             当前使用参考音色：{referenceAudioLabels!.join("、")}。可用 @音频编号或上方角色对应指定音色；本次不使用音色 ID。
                         </p>
@@ -144,7 +152,7 @@ export function AudioSettingsPanel({ config, referenceAudioLabels, references = 
                     <legend className="mb-2 text-xs" style={{ color: theme.node.muted }}>
                         语速
                     </legend>
-                    {referenceVoice ? (
+                    {referenceVoice && !ark ? (
                         <p className="text-xs leading-5" style={{ color: theme.node.muted }}>
                             参考音色模式请在提示词中描述语速和停顿；当前反代不使用语速倍率参数。
                         </p>
@@ -153,8 +161,8 @@ export function AudioSettingsPanel({ config, referenceAudioLabels, references = 
                             <Radio.Group aria-label="常用语速" value={speed} options={["0.75", "1", "1.25", "1.5"].map((value) => ({ value, label: audioSpeedLabel(value) }))} onChange={(event) => onConfigChange("audioSpeed", event.target.value)} />
                             <InputNumber
                                 aria-label="自定义语速"
-                                min={miniMax || evoLinkSeed || qwenAudio ? 0.5 : 0.25}
-                                max={miniMax || evoLinkSeed || qwenAudio ? 2 : 4}
+                                min={miniMax || evoLinkSeed || qwenAudio || ark ? 0.5 : 0.25}
+                                max={miniMax || evoLinkSeed || qwenAudio || ark ? 2 : 4}
                                 step={0.05}
                                 value={Number(speed)}
                                 className="w-full"
@@ -170,7 +178,7 @@ export function AudioSettingsPanel({ config, referenceAudioLabels, references = 
                         </>
                     )}
                 </fieldset>
-                {evoLinkSeed ? (
+                {ark ? null : evoLinkSeed ? (
                     <p className="text-xs leading-5" style={{ color: theme.node.muted }}>
                         在画布连接参考音频，提示词写清要说的台词与语气。第 1 段参考音频在提示词中写作 @audio1；未写时影策会自动补上。当前插件仅支持参考音频，不支持参考图片。
                     </p>

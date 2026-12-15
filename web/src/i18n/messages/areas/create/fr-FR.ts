@@ -57,6 +57,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         noResult: "La tâche s'est terminée sans renvoyer de résultat",
     },
     status: {
+        audioGenerated: "Audio généré",
         videoGenerated: "Vidéo générée",
         imageGenerated: "Image générée",
         imagesPartiallyGenerated: "{{done}} images générées, {{failed}} en échec",
@@ -101,11 +102,13 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         currentTitle: "Référence actuelle",
     },
     mode: {
+        audio: "Audio",
         text: "Texte",
         image: "Image",
         video: "Vidéo",
     },
     shotScript: {
+        audio: "Script audio",
         text: "Notes créatives",
         image: "Consignes d'image",
         video: "Script de plan",
@@ -173,11 +176,17 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         exportReasoning: "Raisonnement :",
     },
     message: {
+        audioGeneration: "Génération audio",
         you: "Vous",
         imageGeneration: "Génération d'image",
         videoGeneration: "Génération de vidéo",
     },
     page: {
+        audioSubheading: "Écrivez votre texte et décrivez la voix, le ton et la musique de fond.",
+        audioPlaceholder: "Saisissez le texte ou décrivez le son, par exemple une voix chaleureuse qui dit « Bonjour » sur un fond de piano.",
+        audioReference: "Audio de référence",
+        noAudioResult: "La tâche n’a renvoyé aucun son",
+        audioResultUnavailable: "L’audio est indisponible pour le moment",
         taskSyncFailed: "Impossible de synchroniser l'état de la tâche pour le moment. Actualisez plus tard.",
         taskStillRunning: "Génération en cours. Le résultat s'affichera une fois terminé.",
         resultNotLoaded: "Le résultat a été généré mais ne peut pas être chargé pour le moment. Réessayez plus tard.",

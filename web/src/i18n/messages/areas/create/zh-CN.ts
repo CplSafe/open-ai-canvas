@@ -54,6 +54,7 @@ export const zhCN = {
         noResult: "任务已结束，但没有返回结果",
     },
     status: {
+        audioGenerated: "音频已生成",
         videoGenerated: "视频已生成",
         imageGenerated: "图片已生成",
         imagesPartiallyGenerated: "{{done}} 张图片已生成，{{failed}} 张失败",
@@ -98,11 +99,13 @@ export const zhCN = {
         currentTitle: "当前参考内容",
     },
     mode: {
+        audio: "音频",
         text: "文本",
         image: "图片",
         video: "视频",
     },
     shotScript: {
+        audio: "音频脚本",
         text: "创作思路",
         image: "画面指令",
         video: "镜头脚本",
@@ -170,11 +173,17 @@ export const zhCN = {
         exportReasoning: "思考过程：",
     },
     message: {
+        audioGeneration: "音频生成",
         you: "你",
         imageGeneration: "图像生成",
         videoGeneration: "视频生成",
     },
     page: {
+        audioSubheading: "写下台词，描述音色、语气和背景音乐。",
+        audioPlaceholder: "请输入台词或描述想要的声音，例如用温暖的女声说“早上好”，配上轻快的钢琴声",
+        audioReference: "参考音频",
+        noAudioResult: "任务没有返回音频",
+        audioResultUnavailable: "音频资源暂时不可用",
         taskSyncFailed: "任务状态暂时无法同步，请稍后刷新",
         taskStillRunning: "任务仍在生成，完成后会自动显示",
         resultNotLoaded: "作品已生成，但暂时无法载入，请稍后再试",

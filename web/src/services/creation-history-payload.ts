@@ -1,3 +1,4 @@
+import type { CanvasAudioSettingKey } from "@/components/canvas/canvas-audio-settings-popover";
 import type { CreationConversation, CreationMessage } from "@/pages/create/creation-types";
 import type { HistoryDetail } from "./api/creation-history";
 
@@ -6,6 +7,38 @@ const messageFields =
         " ",
     );
 const referenceFields = "id name type storageKey previewStorageKey bytes width height durationMs nodeId kind label title text active sourceType assetId category mentionToken attachmentId toolId toolType toolIcon".split(" ");
+const audioFields = [
+    "audioMode",
+    "audioVoice",
+    "audioFormat",
+    "audioSpeed",
+    "audioLanguage",
+    "audioDialect",
+    "audioInstructions",
+    "audioEmotionControlMethod",
+    "audioEmotionRandom",
+    "audioEmotionHappy",
+    "audioEmotionAngry",
+    "audioEmotionSad",
+    "audioEmotionAfraid",
+    "audioEmotionDisgusted",
+    "audioEmotionMelancholic",
+    "audioEmotionSurprised",
+    "audioEmotionCalm",
+] as const satisfies readonly CanvasAudioSettingKey[];
+
+// 只保留本机重试需要的参数。模型配置对象还包含渠道凭据，不可整体保存或还原。
+export function creationAudioSettings(value: unknown): Partial<Record<CanvasAudioSettingKey, string>> {
+    const audio: Partial<Record<CanvasAudioSettingKey, string>> = {};
+    if (!value || typeof value !== "object" || Array.isArray(value)) return audio;
+    const source = value as Record<string, unknown>;
+    for (const key of audioFields) {
+        const entry = source[key];
+        if (Object.hasOwn(source, key) && typeof entry === "string") audio[key] = entry;
+    }
+    return audio;
+}
+
 function pick(value: Record<string, unknown>, keys: string[]) {
     return Object.fromEntries(keys.filter((key) => value[key] !== undefined).map((key) => [key, value[key]]));
 }

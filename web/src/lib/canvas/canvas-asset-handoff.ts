@@ -34,6 +34,10 @@ export function canvasAssetHandoffPayloads(assets: Asset[], assetIds: Iterable<s
             payloads.push({ kind: "image", dataUrl: asset.data.dataUrl, storageKey: asset.data.storageKey, title: asset.title, assetId: asset.id });
             return;
         }
+        if (asset?.kind === "audio") {
+            payloads.push({ kind: "audio", url: asset.data.url, storageKey: asset.data.storageKey, title: asset.title, durationMs: asset.data.durationMs, bytes: asset.data.bytes, mimeType: asset.data.mimeType, assetId: asset.id });
+            return;
+        }
         if (asset?.kind === "video") {
             payloads.push({
                 kind: "video",
@@ -70,7 +74,7 @@ export function uninsertedCanvasAssetHandoffPayloads(nodes: Iterable<{ metadata?
 function creationResultAssets(assets: Asset[], input: { messageId: string; taskIds: string[] }) {
     const taskOrder = new Map(input.taskIds.map((taskId, index) => [taskId, index]));
     return assets
-        .filter((asset) => asset.kind === "image" || asset.kind === "video")
+        .filter((asset) => asset.kind === "image" || asset.kind === "video" || asset.kind === "audio")
         .filter((asset) => asset.metadata?.source === "create-generation" || asset.metadata?.source === "generation-task")
         .filter((asset) => asset.metadata?.messageId === input.messageId || (typeof asset.metadata?.taskId === "string" && taskOrder.has(asset.metadata.taskId)))
         .sort((left, right) => {
@@ -93,7 +97,7 @@ export function creationResultAssetIds(assets: Asset[], input: { messageId: stri
         const url = input.resultUrls[index] || "";
         const exact =
             candidates.find((asset) => unused.has(asset.id) && Boolean(storageKey) && asset.data.storageKey === storageKey) ||
-            candidates.find((asset) => unused.has(asset.id) && (asset.coverUrl === url || (asset.kind === "image" ? asset.data.dataUrl === url : asset.data.url === url)));
+            candidates.find((asset) => Boolean(url) && unused.has(asset.id) && (asset.coverUrl === url || (asset.kind === "image" ? asset.data.dataUrl === url : asset.data.url === url)));
         const fallback = exact || (allowOrderedFallback ? candidates.find((asset) => unused.has(asset.id)) : undefined);
         if (!fallback) return undefined;
         unused.delete(fallback.id);
@@ -103,13 +107,13 @@ export function creationResultAssetIds(assets: Asset[], input: { messageId: stri
 
 /** 已经写入素材库的结果仍可作为消息恢复依据，即使任务快照暂时没有返回 resultJson。 */
 export function creationResultStorageKeysForMessage(assets: Asset[], input: { messageId: string; taskIds: string[] }) {
-    return creationResultAssets(assets, input).flatMap((asset) => ((asset.kind === "image" || asset.kind === "video") && asset.data.storageKey ? [asset.data.storageKey] : []));
+    return creationResultAssets(assets, input).flatMap((asset) => (asset.data.storageKey ? [asset.data.storageKey] : []));
 }
 
 export function creationResultStorageKeys(assets: Asset[], input: { messageId: string; taskIds: string[]; resultUrls: string[]; resultStorageKeys?: string[] }) {
     return creationResultAssetIds(assets, input).flatMap((assetId) => {
         const asset = assets.find((candidate) => candidate.id === assetId);
-        return asset && (asset.kind === "image" || asset.kind === "video") && asset.data.storageKey ? [asset.data.storageKey] : [];
+        return asset && (asset.kind === "image" || asset.kind === "video" || asset.kind === "audio") && asset.data.storageKey ? [asset.data.storageKey] : [];
     });
 }
 

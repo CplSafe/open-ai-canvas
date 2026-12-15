@@ -223,6 +223,30 @@ test("creation result handoff selects only assets owned by that message in resul
     expect(module.creationResultAssetIds(assets, { messageId: "message-1", taskIds: [], resultUrls: ["/first.png", "/second.png"] })).toEqual(["first", "second"]);
 });
 
+test("audio messages recover their own generated media even when the task payload is unavailable", async () => {
+    const { creationResultAssetIds, creationResultStorageKeysForMessage, canvasAssetHandoffPayloads } = await import("../src/lib/canvas/canvas-asset-handoff");
+    const audio = (id: string) => ({
+        id,
+        kind: "audio" as const,
+        title: id,
+        coverUrl: "",
+        tags: [],
+        status: "confirmed" as const,
+        source: "生成任务",
+        createdAt: "2026-08-14T00:00:00.000Z",
+        updatedAt: "2026-08-14T00:00:00.000Z",
+        metadata: { source: "generation-task", taskId: id },
+        data: { url: "/api/resources/" + id + "/file", storageKey: "resource:" + id, durationMs: 6500, bytes: 120000, mimeType: "audio/mpeg" },
+    });
+    const assets = [audio("other"), audio("spoken")];
+    const context = { messageId: "reply", taskIds: ["spoken"] };
+    const keys = creationResultStorageKeysForMessage(assets, context);
+    expect(keys).toEqual(["resource:spoken"]);
+    const ids = creationResultAssetIds(assets, { ...context, resultUrls: [], resultStorageKeys: keys });
+    expect(ids).toEqual(["spoken"]);
+    expect(canvasAssetHandoffPayloads(assets, ids)).toEqual({ payloads: [{ kind: "audio", assetId: "spoken", title: "spoken", ...assets[1].data }], missingAssetIds: [] });
+});
+
 test("creation result handoff recognizes unified generation-task materializer metadata", async () => {
     const module = await import("../src/lib/canvas/canvas-asset-handoff");
     const asset = {

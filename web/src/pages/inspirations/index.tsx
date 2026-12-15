@@ -202,7 +202,7 @@ export function InspirationHall({ onUse }: { onUse: (item: CreationInspiration) 
 
     /** 图片 / 视频 / 文本是库里的两大主类（文本较少），按当前视图与来源统计数量。 */
     const modeCounts = useMemo(() => {
-        const counts: Record<ModeFilter, number> = { all: 0, image: 0, video: 0, text: 0 };
+        const counts: Record<ModeFilter, number> = { all: 0, image: 0, video: 0, text: 0, audio: 0 };
         const pool = view === "hidden" ? hiddenItems : resolved;
         const favoriteSet = new Set(favorites);
         for (const item of pool) {
@@ -216,14 +216,7 @@ export function InspirationHall({ onUse }: { onUse: (item: CreationInspiration) 
 
     const modeOptions = useMemo(
         () =>
-            (
-                [
-                    { label: "全部", value: "all" },
-                    { label: "图片", value: "image" },
-                    { label: "视频", value: "video" },
-                    { label: "文本", value: "text" },
-                ] as const
-            ).map((option) => ({
+            ([{ label: "全部", value: "all" }, { label: "图片", value: "image" }, { label: "视频", value: "video" }, { label: "文本", value: "text" }, ...(modeCounts.audio ? [{ label: "音频", value: "audio" } as const] : [])] as const).map((option) => ({
                 value: option.value,
                 label: (
                     <>

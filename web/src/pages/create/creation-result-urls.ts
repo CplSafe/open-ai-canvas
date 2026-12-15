@@ -21,6 +21,7 @@ export function creationResultEntries({
     resolvedByKey,
     failedByKey,
     isVideo,
+    resolveOnPlay = false,
     isRemoteKey,
     now = Date.now(),
 }: {
@@ -29,6 +30,8 @@ export function creationResultEntries({
     resolvedByKey: Record<string, string>;
     failedByKey: Record<string, boolean>;
     isVideo: boolean;
+    /** 试听条在点击播放和下载时分别换取签名地址，不对整段历史预取。 */
+    resolveOnPlay?: boolean;
     isRemoteKey: (storageKey: string) => boolean;
     now?: number;
 }): { entries: CreationResultEntry[]; resolving: boolean } {
@@ -41,11 +44,12 @@ export function creationResultEntries({
         const resolved = resolvedByKey[storageKey];
         if (resolved) return { key: storageKey, url: resolved };
         const remote = isRemoteKey(storageKey);
+        if (remote && resolveOnPlay) return { key: storageKey, url: "" };
         if (remote && !failedByKey[storageKey]) resolving = true;
         // 远端视频不先挂 hint：换成签名地址时 <video> 会中断重载、闪黑并重复下载。
         // 图片同一个 <img> 换 src 时浏览器保留旧图，hint 可以先顶上。
         const hint = usableResultUrl(storedUrls[index], now);
         return { key: storageKey, url: remote && isVideo && !failedByKey[storageKey] ? "" : hint };
     });
-    return { entries: entries.filter((entry) => entry.url), resolving };
+    return { entries: entries.filter((entry) => entry.url || (resolveOnPlay && isRemoteKey(entry.key))), resolving };
 }

@@ -118,6 +118,10 @@ export function isDoubaoAudioConfig(config: AiConfig) {
     return resolveModelRequestConfig(config, config.model || config.audioModel).interfaceType === "doubao-streaming-tts";
 }
 
+export function isArkAudioConfig(config: AiConfig) {
+    return resolveModelRequestConfig(config, config.model || config.audioModel).interfaceType === "volcengine-ark-audio";
+}
+
 export function isMiniMaxSpeechConfig(config: AiConfig) {
     return resolveModelRequestConfig(config, config.model || config.audioModel).interfaceType === "minimax-speech";
 }
@@ -131,15 +135,17 @@ export function isEvoLinkQwenAudioConfig(config: AiConfig) {
 }
 
 export function audioVoiceOptionsForConfig(config: AiConfig) {
-    return isEvoLinkSeedAudioConfig(config) ? [] : isEvoLinkQwenAudioConfig(config) ? qwenAudioVoiceOptions : isDoubaoAudioConfig(config) ? doubaoAudioVoiceOptions : isMiniMaxSpeechConfig(config) ? miniMaxAudioVoiceOptions : openAIAudioVoiceOptions;
+    if (isArkAudioConfig(config) || isEvoLinkSeedAudioConfig(config)) return [];
+    return isEvoLinkQwenAudioConfig(config) ? qwenAudioVoiceOptions : isDoubaoAudioConfig(config) ? doubaoAudioVoiceOptions : isMiniMaxSpeechConfig(config) ? miniMaxAudioVoiceOptions : openAIAudioVoiceOptions;
 }
 
 export function audioFormatOptionsForConfig(config: AiConfig) {
-    return isEvoLinkQwenAudioConfig(config) ? qwenAudioFormatOptions : isDoubaoAudioConfig(config) || isEvoLinkSeedAudioConfig(config) ? doubaoAudioFormatOptions : isMiniMaxSpeechConfig(config) ? miniMaxAudioFormatOptions : openAIAudioFormatOptions;
+    if (isArkAudioConfig(config) || isDoubaoAudioConfig(config) || isEvoLinkSeedAudioConfig(config)) return doubaoAudioFormatOptions;
+    return isEvoLinkQwenAudioConfig(config) ? qwenAudioFormatOptions : isMiniMaxSpeechConfig(config) ? miniMaxAudioFormatOptions : openAIAudioFormatOptions;
 }
 
 export function normalizeAudioVoiceForConfig(config: AiConfig, value: string) {
-    if (isEvoLinkSeedAudioConfig(config)) return "";
+    if (isArkAudioConfig(config) || isEvoLinkSeedAudioConfig(config)) return "";
     const options = audioVoiceOptionsForConfig(config);
     const normalized = String(value || "").trim();
     if (isDoubaoAudioConfig(config)) {
@@ -162,6 +168,7 @@ export function normalizeAudioFormatForConfig(config: AiConfig, value: string) {
 }
 
 export function audioVoiceLabelForConfig(config: AiConfig, value: string) {
+    if (isArkAudioConfig(config)) return "按提示词生成";
     if (isEvoLinkSeedAudioConfig(config)) return "参考音频 / 提示词";
     const normalized = normalizeAudioVoiceForConfig(config, value);
     const options = audioVoiceOptionsForConfig(config);
@@ -169,11 +176,13 @@ export function audioVoiceLabelForConfig(config: AiConfig, value: string) {
 }
 
 export function canvasAudioSource(config: AiConfig, referenceLabels: string[]) {
-    const mode = config.audioMode === "tts" || config.audioMode === "unified_edit" ? config.audioMode : referenceLabels.length ? "unified_edit" : "tts";
+    const ark = isArkAudioConfig(config);
+    const mode = !ark && (config.audioMode === "tts" || config.audioMode === "unified_edit") ? config.audioMode : referenceLabels.length ? "unified_edit" : "tts";
     if (mode === "unified_edit" && referenceLabels.length) {
         return { mode, label: referenceLabels.length === 1 ? `参考音色：${referenceLabels[0]}` : `参考音色：${referenceLabels.length} 段` };
     }
     const voice = audioVoiceLabelForConfig(config, config.audioVoice);
+    if (ark) return { mode, label: voice };
     return { mode, label: voice ? `音色：${voice}` : mode === "tts" ? "文本朗读" : "配音待选音色" };
 }
 

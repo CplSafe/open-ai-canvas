@@ -63,7 +63,8 @@ export function creationHistoryMedia(scope: string, signal: AbortSignal, active:
         const urls = message.resultUrls || [];
         if (keys.length || urls.length) {
             payload.resultStorageKeys = [];
-            for (let i = 0; i < (keys.length || urls.length); i++) (payload.resultStorageKeys as string[]).push(await remoteKey(keys[i], urls[i], message.mode === "video" ? "video/mp4" : "image/png"));
+            const fallbackType = message.mode === "video" ? "video/mp4" : message.mode === "audio" ? "audio/mpeg" : "image/png";
+            for (let i = 0; i < (keys.length || urls.length); i++) (payload.resultStorageKeys as string[]).push(await remoteKey(keys[i], urls[i], fallbackType));
         }
         assertActive();
         return payload;

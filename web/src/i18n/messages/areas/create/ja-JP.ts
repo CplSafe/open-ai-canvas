@@ -56,6 +56,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         noResult: "タスクは終了しましたが、結果が返されませんでした",
     },
     status: {
+        audioGenerated: "音声を生成しました",
         videoGenerated: "動画を生成しました",
         imageGenerated: "画像を生成しました",
         imagesPartiallyGenerated: "{{done}} 枚の画像を生成、{{failed}} 枚が失敗",
@@ -100,11 +101,13 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         currentTitle: "現在の参照",
     },
     mode: {
+        audio: "音声",
         text: "テキスト",
         image: "画像",
         video: "動画",
     },
     shotScript: {
+        audio: "音声台本",
         text: "制作メモ",
         image: "画面指示",
         video: "ショット台本",
@@ -172,11 +175,17 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         exportReasoning: "思考プロセス：",
     },
     message: {
+        audioGeneration: "音声生成",
         you: "あなた",
         imageGeneration: "画像生成",
         videoGeneration: "動画生成",
     },
     page: {
+        audioSubheading: "セリフを入力して、声質や口調、BGMを指定しましょう。",
+        audioPlaceholder: "台詞や音のイメージを入力してください。例：軽やかなピアノを背景に、温かい声で「おはよう」と言う",
+        audioReference: "参照音声",
+        noAudioResult: "タスクから音声が返されませんでした",
+        audioResultUnavailable: "現在、音声を利用できません",
         taskSyncFailed: "タスクの状態を同期できません。しばらくしてから更新してください",
         taskStillRunning: "生成中です。完了すると自動的に表示されます",
         resultNotLoaded: "作品は生成されましたが、読み込めません。しばらくしてから再試行してください",

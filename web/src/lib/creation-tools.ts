@@ -22,6 +22,6 @@ export function creationToolEntries(t: TFunction) {
         icon,
         title: t(`nav.creationTools.${slug}`),
         collapsedTitle: t(`nav.collapsed.${slug}`),
-        to: slug === "audio" ? "/create/audio" : `/create?tool=${slug}`,
+        to: `/create?tool=${slug}`,
     }));
 }

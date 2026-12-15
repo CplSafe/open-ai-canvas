@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { CreationHistorySync, type HistorySyncStatus } from "@/services/creation-history-sync";
-import { historyMessagePayload } from "@/services/creation-history-payload";
+import { creationAudioSettings, historyMessagePayload } from "@/services/creation-history-payload";
 import type { CreationConversation, CreationMessage } from "@/pages/create/creation-types";
 import type { HistoryDetail, HistoryMutation } from "@/services/api/creation-history";
 
@@ -132,6 +132,44 @@ function device(remote: ReturnType<typeof server>, legacy: CreationConversation[
 }
 
 describe("创作历史离线队列与修订合并", () => {
+    test("音频参数只接受白名单中的字符串，显式清空的音色也保留", () => {
+        const config = { audioMode: "tts", audioVoice: "", audioSpeed: "1.05", audioInstructions: "轻快", audioLanguage: 2, audioSecret: "ignored", model: "ignored", apiKey: "ignored" };
+        expect(creationAudioSettings(config)).toEqual({ audioMode: "tts", audioVoice: "", audioSpeed: "1.05", audioInstructions: "轻快" });
+        expect(creationAudioSettings(null)).toEqual({});
+        expect(creationAudioSettings(Object.create(config))).toEqual({});
+    });
+
+    test("音频作品同步到云端，本机在同步和刷新后保留白名单内的生成参数", async () => {
+        const remote = server();
+        const settings = { ratio: "", seconds: "", quality: "", videoQuality: "", count: "1", audio: { audioVoice: "", audioFormat: "wav", audioSpeed: "1.2", audioMode: "tts" } };
+        const record: CreationMessage = {
+            ...message("voice"),
+            mode: "audio",
+            model: "speaker",
+            settings,
+            taskIds: ["audio-task"],
+            resultUrls: ["blob:preview"],
+            resultStorageKeys: ["resource:track"],
+        };
+        const local = device(remote, [conversation("c", [record])]);
+        await local.load();
+        await local.sync.sync();
+        const data = remote.rows.get("c")!.messages[0].data;
+        expect(data).toMatchObject({ mode: "audio", model: "speaker", taskIds: ["audio-task"], resultStorageKeys: ["resource:track"] });
+        expect(data).not.toHaveProperty("resultUrls");
+        expect(data.settings).not.toHaveProperty("audio");
+        expect(local.value()[0].messages[0].settings?.audio).toEqual(settings.audio);
+        const reopened = device(remote, [], { initial: local.disk() });
+        expect((await reopened.load())[0].messages[0].settings?.audio).toEqual(settings.audio);
+        await reopened.sync.sync();
+        expect(remote.calls()).toBe(1);
+        const other = device(remote);
+        await other.load();
+        await other.sync.sync();
+        expect(other.value()[0].messages[0].resultStorageKeys).toEqual(["resource:track"]);
+        expect(other.value()[0].messages[0].settings?.audio).toBeUndefined();
+    });
+
     async function conflictingDevices(options: Parameters<typeof device>[2] = {}) {
         const remote = server();
         const a = device(remote, [conversation("c")]);

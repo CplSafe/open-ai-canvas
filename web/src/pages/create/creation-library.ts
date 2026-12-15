@@ -6,6 +6,7 @@ import { creationAttachmentFromAsset, creationAttachmentFromAudioAsset, creation
 
 export function creationLibraryDisabledReason(mode: CreationMode, kind: string | undefined, videoLimits?: CreationReferenceLimits, textOnly = false) {
     if (textOnly) return kind === "text" ? undefined : "当前空间仅支持文本参考";
+    if (mode === "audio") return kind === "audio" && (videoLimits?.maxAudios ?? 0) > 0 ? undefined : "请选择当前模型支持的参考音频";
     if (kind !== "image" && kind !== "video" && kind !== "audio") return translate("create.library.unsupportedKind");
     if (mode === "image") return kind === "image" ? undefined : translate("create.library.imageOnly");
     if (mode !== "video") return undefined;

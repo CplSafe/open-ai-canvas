@@ -56,6 +56,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         noResult: "작업이 끝났지만 결과가 반환되지 않았습니다",
     },
     status: {
+        audioGenerated: "오디오가 생성되었습니다",
         videoGenerated: "영상이 생성되었습니다",
         imageGenerated: "이미지가 생성되었습니다",
         imagesPartiallyGenerated: "이미지 {{done}}장 생성, {{failed}}장 실패",
@@ -100,11 +101,13 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         currentTitle: "현재 참고 내용",
     },
     mode: {
+        audio: "오디오",
         text: "텍스트",
         image: "이미지",
         video: "영상",
     },
     shotScript: {
+        audio: "오디오 대본",
         text: "창작 메모",
         image: "화면 지시",
         video: "숏 스크립트",
@@ -172,11 +175,17 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         exportReasoning: "사고 과정:",
     },
     message: {
+        audioGeneration: "오디오 생성",
         you: "나",
         imageGeneration: "이미지 생성",
         videoGeneration: "영상 생성",
     },
     page: {
+        audioSubheading: "대사를 입력하고 목소리와 말투, 배경 음악을 설명하세요.",
+        audioPlaceholder: "대사나 원하는 소리를 입력하세요. 예를 들어 잔잔한 피아노 반주에 맞춰 따뜻한 목소리로 “좋은 아침”이라고 말해요.",
+        audioReference: "참조 오디오",
+        noAudioResult: "작업에서 오디오가 반환되지 않았습니다",
+        audioResultUnavailable: "현재 오디오를 사용할 수 없습니다",
         taskSyncFailed: "작업 상태를 지금 동기화할 수 없습니다. 잠시 후 새로 고치세요",
         taskStillRunning: "아직 생성 중입니다. 완료되면 자동으로 표시됩니다",
         resultNotLoaded: "작품은 생성되었지만 지금 불러올 수 없습니다. 잠시 후 다시 시도하세요",

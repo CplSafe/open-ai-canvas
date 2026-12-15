@@ -364,6 +364,10 @@ export default function CreatePage() {
         [addedSkills, attachments, draftReferences, canUseSkills],
     );
     const isEmpty = !activeConversation?.messages.length;
+    // Empty drafts don't exist on the server. Keep the active one during
+    // initial history hydration and background sync until its first message.
+    const activeToolDraft = useRef<CreationConversation | undefined>(undefined);
+    activeToolDraft.current = tool && !params.has("conversation") && isEmpty ? activeConversation : undefined;
 
     // 空首页从顶部开始；有消息的对话由跟随消息逻辑管理滚动。
     useLayoutEffect(() => {
@@ -456,7 +460,10 @@ export default function CreatePage() {
         setHydrated(false);
         const display = (items: CreationConversation[]) => {
             if (!active()) return;
-            const next = items.length ? items.map((item) => ({ ...item, messages: item.messages.map(restoreHistoryMedia) })) : [newConversation()];
+            const next = items.map((item) => ({ ...item, messages: item.messages.map(restoreHistoryMedia) }));
+            const draft = activeToolDraft.current;
+            if (draft && !next.some((item) => item.id === draft.id)) next.unshift(draft);
+            if (!next.length) next.push(newConversation());
             remoteHistorySnapshots.current.add(next);
             conversationsRef.current = next;
             writeCreationConversationSnapshot(scope, next);

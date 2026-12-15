@@ -185,7 +185,7 @@ import { useCanvasKeyboard } from "./use-canvas-keyboard";
 import { useCanvasMediaTools } from "./use-canvas-media-tools";
 import { useCanvasNodeEditor } from "./use-canvas-node-editor";
 import { useCanvasNodeOperations } from "./use-canvas-node-operations";
-import { isAudioWorkspace } from "./audio-workspace";
+import { audioWorkspaceFocusY, isAudioWorkspace } from "./audio-workspace";
 import { useCanvasProjectLifecycle } from "./use-canvas-project-lifecycle";
 import { applyCanvasImport } from "./canvas-import-save";
 import { waitForCanvasSync } from "@/lib/canvas/sync-recovery";
@@ -1119,7 +1119,7 @@ function CanvasViewportPage() {
 
     const audioEntryHandled = useRef(false);
     useEffect(() => {
-        if (audioEntryHandled.current || !projectLoaded || !currentProject || workspaceTeamId || searchParams.get("tool") !== "audio" || !isAudioWorkspace(currentProject)) return;
+        if (audioEntryHandled.current || !projectLoaded || !currentProject || workspaceTeamId || searchParams.get("tool") !== "audio" || !isAudioWorkspace(currentProject) || size.height <= 0 || size.width <= 0) return;
         const frame = requestAnimationFrame(() => {
             audioEntryHandled.current = true;
             let node = nodesRef.current.find((item) => item.type === CanvasNodeType.Audio && !item.metadata?.locked);
@@ -1127,11 +1127,11 @@ function CanvasViewportPage() {
                 createNode(CanvasNodeType.Audio);
                 node = nodesRef.current.at(-1);
             }
-            if (node?.type === CanvasNodeType.Audio) focusCanvasNode(node.id);
+            if (node?.type === CanvasNodeType.Audio) focusCanvasNode(node.id, { centerY: audioWorkspaceFocusY(size.height) });
             if (!selectableModelsByCapability(effectiveConfig, "audio").length) message.info("暂无可用的音频模型，可先编辑文稿，开通模型后再生成。");
         });
         return () => cancelAnimationFrame(frame);
-    }, [projectLoaded, currentProject, searchParams, createNode, focusCanvasNode, effectiveConfig, message]);
+    }, [projectLoaded, currentProject, searchParams, createNode, focusCanvasNode, effectiveConfig, message, size.height, size.width]);
 
     const handleReplaceNodeReference = useCallback(
         (targetNodeId: string, oldReference: { id: string; nodeId?: string; label?: string; title?: string }, sourceNodeId: string) => {

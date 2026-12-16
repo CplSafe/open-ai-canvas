@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"yingce/backend/internal/imagebilling"
 	"yingce/backend/internal/model"
 )
 
@@ -34,6 +35,25 @@ func seedream55ImagePresets() []ImageSizePreset {
 		}
 	}
 	return result
+}
+
+// 仅对方舟直连 Seedream 5.5 的固定单图规格按对应档预留。图层、自动尺寸及
+// 其他模型的输出像素不确定，仍使用最高档。结算继续依据上游实际尺寸和订单快照。
+func reserveChannelImage(item *model.ChannelModel, tier *model.ChannelModelPriceTier, intent ModelRequestIntent, pricing *model.ImagePricing, inputs, outputs, multiplier int64) (int64, error) {
+	providerKey := firstNonEmpty(tier.ProviderModelKey, item.ProviderModelKey, item.ModelKey)
+	if outputs == 1 && item.ModelKey == seedream55Model && providerKey == seedream55Model && model.IsVolcengineArkImageProtocol(item.Protocol) &&
+		!parseBool(fmt.Sprint(intent.Options["layerDecomposition"]), false) {
+		size, _ := intent.Options["size"].(string)
+		for _, preset := range seedream55ImagePresets() {
+			if size == preset.Size {
+				usage := &model.ImageBillingUsage{InputImages: inputs, Outputs: []model.ImageOutputUsage{{
+					Width: int64(preset.Width), Height: int64(preset.Height),
+				}}}
+				return imagebilling.Amount(pricing, usage, multiplier)
+			}
+		}
+	}
+	return imagebilling.Reserve(pricing, inputs, outputs, multiplier)
 }
 
 func validateSeedream55Input(input canvasGenerationInput) error {

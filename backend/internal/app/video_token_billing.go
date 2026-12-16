@@ -67,10 +67,17 @@ func estimateArkVideoTokenUsage(input map[string]any) (*VideoTokenEstimate, erro
 		return nil, BadAuthRequest("视频尺寸超出 Token 计算范围")
 	}
 	pixels := dimensions.width * dimensions.height
-	if seconds > (math.MaxInt64-referenceMillis)/1000 {
+	billedReferenceMillis := referenceMillis
+	// Seedance 2.0 Mini's minimum token table for 4–15s generation corresponds
+	// to ceil(2/3 × output seconds) of input video. Keep the original duration
+	// for the receipt. A first/last image alone never triggers this minimum.
+	if referenceMillis > 0 && seconds >= 4 && seconds <= 15 && modelName == "doubao-seedance-2-0-mini-260615" {
+		billedReferenceMillis = max(referenceMillis, ((2*seconds+2)/3)*1000)
+	}
+	if seconds > (math.MaxInt64-billedReferenceMillis)/1000 {
 		return nil, BadAuthRequest("视频时长超出 Token 计算范围")
 	}
-	millis := seconds*1000 + referenceMillis
+	millis := seconds*1000 + billedReferenceMillis
 	if millis > (math.MaxInt64-1_023_999)/(pixels*fps) {
 		return nil, BadAuthRequest("视频 Token 预估用量超出支持范围")
 	}

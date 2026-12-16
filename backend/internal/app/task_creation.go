@@ -259,14 +259,13 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		if billingOrder.AmountMicrocredits > req.admission.MaxCharge {
 			return nil, BadAuthRequest("模型调用报价超过本轮 Agent 积分上限，尚未创建任务或扣费")
 		}
-		switch billingOrder.BillingMode {
-		case "fixed_request", "per_second", "token":
-			billingOrder.ChargeLimitSet = true
-			billingOrder.ChargeLimitMicrocredits = billingOrder.AmountMicrocredits
-			task.AuthorizedChargeMicrocredits = billingOrder.AmountMicrocredits
-		default:
+		// 平台任务已经由 bindPartnerOrder 校验计费方式；Agent 保持原有范围。
+		if !partner && billingOrder.BillingMode != "fixed_request" && billingOrder.BillingMode != "per_second" && billingOrder.BillingMode != "token" {
 			return nil, BadAuthRequest("Agent 暂不支持当前模型计费方式")
 		}
+		billingOrder.ChargeLimitSet = true
+		billingOrder.ChargeLimitMicrocredits = billingOrder.AmountMicrocredits
+		task.AuthorizedChargeMicrocredits = billingOrder.AmountMicrocredits
 	}
 	if req.creationPrepare != nil {
 		encoded, encodeErr := json.Marshal(normalizedInput)

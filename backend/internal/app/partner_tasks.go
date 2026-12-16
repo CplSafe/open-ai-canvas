@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"yingce/backend/internal/imagebilling"
 	"yingce/backend/internal/model"
 )
 
@@ -32,9 +33,14 @@ type partnerTaskView struct {
 
 // Both quote and submit must have a managed, capped order, even at a configured price of zero.
 func partnerOrderValid(task *model.Task, order *model.BillingOrder) bool {
-	return order != nil && order.UserID == task.UserID && order.TaskID == task.ID &&
-		(order.Capability == "image" || order.Capability == "video") && task.Type == "canvas_"+order.Capability &&
-		(order.BillingMode == "fixed_request" || order.BillingMode == "per_second" || order.BillingMode == "token") && order.AmountMicrocredits >= 0
+	if order == nil || order.UserID != task.UserID || order.TaskID != task.ID || order.AmountMicrocredits < 0 ||
+		(order.Capability != "image" && order.Capability != "video") || task.Type != "canvas_"+order.Capability {
+		return false
+	}
+	if order.BillingMode == imagebilling.Mode {
+		return order.Capability == "image" && order.ImageMaxOutputImages == 1 && imagebilling.Validate(order.ImagePricing) == nil
+	}
+	return order.BillingMode == "fixed_request" || order.BillingMode == "per_second" || order.BillingMode == "token"
 }
 
 func bindPartnerOrder(task *model.Task, order *model.BillingOrder, a *taskAdmission) error {
@@ -67,7 +73,11 @@ func (s *Service) PartnerQuote(userID string, in PartnerGenerationRequest) (any,
 	if !partnerOrderValid(task, order) {
 		return nil, BadAuthRequest("当前模型无法通过平台接口计费")
 	}
-	return map[string]any{"kind": in.Kind, "model": in.Model, "maxChargeMicrocredits": order.AmountMicrocredits, "billingMode": order.BillingMode}, nil
+	quote := map[string]any{"kind": in.Kind, "model": in.Model, "maxChargeMicrocredits": order.AmountMicrocredits, "billingMode": order.BillingMode}
+	if order.BillingMode == imagebilling.Mode && (in.Size != "" || in.ImageResolution != "") {
+		quote["estimatedChargeMicrocredits"] = order.AmountMicrocredits
+	}
+	return quote, nil
 }
 
 func partnerSubmissionIdentity(userID, key string, in PartnerGenerationRequest) (string, string, error) {

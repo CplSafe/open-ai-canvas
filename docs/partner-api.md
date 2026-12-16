@@ -79,6 +79,10 @@ yl_api "$base/models" | yl_data | jq '.items[] | {kind,model,priceTiers}'
 
 ### 3.1 选一份请求并报价
 
+Seedream 5.5 的 `image_usage` 档通过 `imagePricing` 返回输入图单价 `inputPriceMicrocredits`、免费输入张数 `freeInputImages` 和输出像素档 `outputTiers`。按输出的宽 × 高选择首个满足上限 `maxPixels` 的档位，使用其 `unitPriceMicrocredits`，另加参考图费用。明确尺寸的单图报价可另含 `estimatedChargeMicrocredits`。自动尺寸或无法确定实际输出时按最高档预留。
+
+Seedance 2.0 Mini 的 `token` 档按每百万输出 Token 计价。图片首帧或首尾帧不属于输入视频。报价包含用量余量，提交时仍需带上 `maxChargeMicrocredits`。成功后以账单 `chargedMicrocredits` 为准，多余冻结金额自动退回。价格变化导致原授权不足时，服务会返回 409，调用方应再次报价，不应自动放大授权。
+
 下例默认选择图片。若要生成视频，在报价前执行 `request="$video"`。模型 ID 需与当前 `/models` 返回结果一致。
 
 ```bash

@@ -810,7 +810,7 @@ func (s *Service) newBillingOrderWithPriceTierAt(pricedAt time.Time, userID stri
 			imageInputs, imageOutputs, err = imageBillingReservation(intents[0])
 		}
 		if err == nil {
-			amount, err = imagebilling.Reserve(imagePricing, imageInputs, imageOutputs, multiplierBPS)
+			amount, err = reserveChannelImage(item, tier, intents[0], imagePricing, imageInputs, imageOutputs, multiplierBPS)
 		}
 		quantity = imageOutputs
 	} else if tier.BillingMode == "token" {

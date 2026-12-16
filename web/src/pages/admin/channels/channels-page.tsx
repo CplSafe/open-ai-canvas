@@ -18,6 +18,7 @@ import { MediaTransportFields } from "../components/media-transport-fields";
 import { ChannelModelManager, type ChannelModelFilters } from "../components/channel-model-manager";
 import { formatRate, healthTone, useChannelModelHealth } from "../components/channel-model-health";
 import { AllChannelModelsPanel } from "./all-channel-models-panel";
+import { ArkPricingAction } from "./ark-pricing-dialog";
 import { ChannelOrderDialog } from "../components/channel-order-dialog";
 import { channelCategories, normalizeChannelCategory, openChannelWorkspace, selectChannelWorkspace } from "./channel-workspace-state";
 import { ProviderCatalogWizard } from "./provider-catalog-wizard";
@@ -97,7 +98,7 @@ export default function ChannelsPage() {
             { replace: true },
         );
     }, [searchParams, setSearchParams]);
-    const [importVersion, setImportVersion] = useState(0);
+    const [modelsVersion, setModelsVersion] = useState(0);
     const [transferring, setTransferring] = useState(false);
     const importInputRef = useRef<HTMLInputElement>(null);
     const [modelFilters, setModelFilters] = useState<ChannelModelFilters>({ keyword: "", capability: "all", status: "all" });
@@ -350,7 +351,7 @@ export default function ChannelsPage() {
                 try {
                     const result = await importAdminChannels(payload);
                     updateUrl({ filter: "", status: "all", category: "all" }, true);
-                    setImportVersion((value) => value + 1);
+                    setModelsVersion((value) => value + 1);
                     await syncChannels();
                     await reload();
                     const summary = `新建 ${result.createdChannels.length} 个、更新 ${result.updatedChannels.length} 个渠道，保存 ${result.savedModels} 个模型`;
@@ -426,7 +427,18 @@ export default function ChannelsPage() {
     );
 
     return (
-        <AdminPageFrame title="渠道与模型" description="按 API 网站管理多个 Key 分组；每个 Key 的模型、协议、能力和价格独立。">
+        <AdminPageFrame
+            title="渠道与模型"
+            description="按 API 网站管理多个 Key 分组；每个 Key 的模型、协议、能力和价格独立。"
+            actions={
+                <ArkPricingAction
+                    onSaved={async () => {
+                        setModelsVersion((value) => value + 1);
+                        await Promise.all([syncChannels(true), reload(true)]);
+                    }}
+                />
+            }
+        >
             <Segmented
                 className="admin-channel-view-switch"
                 aria-label="渠道与模型视图"
@@ -438,7 +450,7 @@ export default function ChannelsPage() {
                 ]}
             />
             {view === "models" ? (
-                <AllChannelModelsPanel channels={channels} health={health} healthLoading={healthLoading} onChanged={syncChannels} onOpenChannel={(channelId) => updateUrl(openChannelWorkspace(channelId))} />
+                <AllChannelModelsPanel key={modelsVersion} channels={channels} health={health} healthLoading={healthLoading} onChanged={syncChannels} onOpenChannel={(channelId) => updateUrl(openChannelWorkspace(channelId))} />
             ) : (
                 <div className="admin-channel-workspace">
                     <aside className="admin-channel-sidebar" aria-label="系统渠道">
@@ -663,7 +675,7 @@ export default function ChannelsPage() {
                                             groupActions={(openSort) => channelActions(channel, openSort)}
                                             autoFetch={autoFetchChannelId === channel.id}
                                             onAutoFetchConsumed={() => setAutoFetchChannelId((current) => (current === channel.id ? null : current))}
-                                            refreshVersion={importVersion}
+                                            refreshVersion={modelsVersion}
                                             health={health}
                                             healthLoading={healthLoading}
                                             onChanged={async (propagateError) => {

@@ -7,6 +7,7 @@ import (
 
 	"yingce/backend/internal/assets"
 	"yingce/backend/internal/canvas/contract"
+	"yingce/backend/internal/imagebilling"
 	"yingce/backend/internal/model"
 )
 
@@ -33,11 +34,12 @@ type partnerModel struct {
 }
 
 type partnerPriceTier struct {
-	Selector                     map[string]string `json:"selector,omitempty"`
-	BillingMode                  string            `json:"billingMode"`
-	UnitPriceMicrocredits        int64             `json:"unitPriceMicrocredits"`
-	InputTokenPriceMicrocredits  int64             `json:"inputTokenPriceMicrocredits,omitempty"`
-	OutputTokenPriceMicrocredits int64             `json:"outputTokenPriceMicrocredits,omitempty"`
+	Selector                     map[string]string   `json:"selector,omitempty"`
+	BillingMode                  string              `json:"billingMode"`
+	UnitPriceMicrocredits        int64               `json:"unitPriceMicrocredits"`
+	InputTokenPriceMicrocredits  int64               `json:"inputTokenPriceMicrocredits,omitempty"`
+	OutputTokenPriceMicrocredits int64               `json:"outputTokenPriceMicrocredits,omitempty"`
+	ImagePricing                 *model.ImagePricing `json:"imagePricing,omitempty"`
 }
 
 func (s *Service) PartnerModels(userID string) (any, error) {
@@ -77,6 +79,13 @@ func (s *Service) partnerModels(userID string) ([]partnerModel, error) {
 			item := partnerModel{Model: m.ModelKey, Kind: m.Capability, channelID: channel.ID}
 			for _, tier := range m.PriceTiers {
 				switch tier.BillingMode {
+				case imagebilling.Mode:
+					if !image || imagebilling.Validate(tier.ImagePricing) != nil {
+						continue
+					}
+					item.PriceTiers = append(item.PriceTiers, partnerPriceTier{
+						Selector: tier.Selector, BillingMode: tier.BillingMode, ImagePricing: tier.ImagePricing,
+					})
 				case "fixed_request", "per_second", "token":
 					item.PriceTiers = append(item.PriceTiers, partnerPriceTier{
 						Selector: tier.Selector, BillingMode: tier.BillingMode, UnitPriceMicrocredits: tier.UnitPriceMicrocredits,

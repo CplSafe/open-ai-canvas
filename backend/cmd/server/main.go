@@ -60,6 +60,21 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer sqlDB.Close()
+	// Explicit, one-time operator command. Never migrate a database or start
+	// background jobs while setting the initial model prices.
+	if len(os.Args) == 2 && os.Args[1] == "init-ark-pricing" {
+		if err := database.RequireSchemaVersion(db); err != nil {
+			return err
+		}
+		svc := service.New(repository.New(db), dataDir)
+		defer svc.Close()
+		view, err := svc.InitializeArkPricing()
+		if err != nil {
+			return err
+		}
+		log.Printf("Ark pricing initialized: revision=%d models=%+v", view.Revision, view.Models)
+		return nil
+	}
 	autoMigrate, err := envBool("CANVAS_AUTO_MIGRATE", true)
 	if err != nil {
 		return err

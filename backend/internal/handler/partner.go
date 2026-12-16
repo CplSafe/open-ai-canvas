@@ -89,7 +89,8 @@ func partnerAuth(id, scope string, digest []byte) gin.HandlerFunc {
 			writeFailure(c, 401, 401, "partner_unauthorized", "需要有效的平台服务密钥")
 			return
 		}
-		if c.GetHeader("Cookie") != "" || c.GetHeader("Origin") != "" || c.GetHeader("Sec-Fetch-Mode") != "" {
+		// Node.js fetch 也发送 Sec-Fetch-Mode。仅拒绝浏览器的站点上下文及会话凭据。
+		if c.GetHeader("Cookie") != "" || c.GetHeader("Origin") != "" || c.GetHeader("Sec-Fetch-Site") != "" {
 			c.Abort()
 			writeFailure(c, 403, 403, "server_only", "仅允许服务端调用")
 			return

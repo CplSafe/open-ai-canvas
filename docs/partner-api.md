@@ -17,7 +17,7 @@ https://ai.youliangengine.com/api/partner/v1/users/{externalId}
 | 生成密钥 | 开户、查询用户和钱包、读流水、上传下载、报价及生成 | `Authorization: Bearer <生成密钥>` |
 | 充值密钥 | 仅限下方两个 `/recharges/{orderId}` 接口 | `Authorization: Bearer <充值密钥>` |
 
-密钥分别交给创作服务和结算服务保管，仅通过 HTTPS 请求头传递。禁止下发到浏览器、移动端或小程序，禁止写入 URL、代码库和日志。请求请省略 `Cookie`、`Origin` 和 `Sec-Fetch-Mode`。服务端无需传递用户密码或方舟密钥。
+密钥分别交给创作服务和结算服务保管，仅通过 HTTPS 请求头传递。禁止下发到浏览器、移动端或小程序，禁止写入 URL、代码库和日志。请求请省略 `Cookie`、`Origin` 和 `Sec-Fetch-Site`。服务端无需传递用户密码或方舟密钥。
 
 每种凭据在同一平台下共享每分钟 600 次 GET 和 60 次非 GET 配额，报价也占用非 GET 配额。任务创建和上传另受用户级频率限制。轮询时按总并发量安排间隔，收到限流响应时放慢请求。
 
@@ -214,6 +214,7 @@ yl_credit -X GET
 | --- | --- |
 | 400 | 核对字段名、类型、所选模型、余额和资源归属，修正后再提交 |
 | 401 · `partner_unauthorized` | 确认密钥与接口匹配，检查唯一的 Bearer 请求头 |
+| 402 · `insufficient_credits` | 账户余额不足，确认充值回执后用原请求号重试 |
 | 403 | 核对用户状态与服务开关。若 `reason=server_only`，检查是否从浏览器转发了不允许的请求头 |
 | 404 | 核对 URL、平台及用户归属、订单或资源 ID |
 | 415 · `invalid_content_type` | JSON 接口请指定 `Content-Type: application/json` |

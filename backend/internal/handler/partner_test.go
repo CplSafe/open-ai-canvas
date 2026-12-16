@@ -78,8 +78,9 @@ func TestPartnerRouteScopesAndCredits(t *testing.T) {
 	call("PUT", path, credit, "", 401)
 	call("PUT", path, gen, "", 403, "Origin")
 	call("PUT", path, gen, "", 403, "Cookie")
+	call("PUT", path, gen, "", 403, "Sec-Fetch-Site")
 	call("GET", path, gen, "", 404)
-	u := call("PUT", path, gen, "", 200)
+	u := call("PUT", path, gen, "", 200, "Sec-Fetch-Mode")
 	if u["externalId"] != "u1" || len(u) != 3 {
 		t.Fatalf("unexpected identity: %v", u)
 	}

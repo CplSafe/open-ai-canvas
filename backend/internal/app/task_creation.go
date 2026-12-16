@@ -18,6 +18,7 @@ import (
 type taskAdmission struct {
 	ID           string
 	MaxCharge    int64
+	PartnerHash  string // Only set by the authenticated partner API, never bound from JSON.
 	AgentRunID   string
 	GenerationID string
 	ApprovalID   string
@@ -248,6 +249,12 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	if err != nil {
 		return nil, err
 	}
+	partner := req.admission != nil && req.admission.PartnerHash != ""
+	if partner {
+		if err := bindPartnerOrder(&task, billingOrder, req.admission); err != nil {
+			return nil, err
+		}
+	}
 	if req.admission != nil && billingOrder != nil {
 		if billingOrder.AmountMicrocredits > req.admission.MaxCharge {
 			return nil, BadAuthRequest("模型调用报价超过本轮 Agent 积分上限，尚未创建任务或扣费")
@@ -286,6 +293,9 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		return nil, BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", policy.Task.ActiveTaskLimit))
 	}
 	var poolErr *repository.InsufficientPoolCreditsError
+	if partner && (errors.Is(err, repository.ErrInsufficientCredits) || errors.As(err, &poolErr)) {
+		return nil, &AppError{Status: 402, Code: 402, Reason: "insufficient_credits", Message: "账户可用积分不足"}
+	}
 	if errors.As(err, &poolErr) {
 		return nil, BadAuthRequest(poolErr.Error())
 	}
